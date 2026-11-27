@@ -1,0 +1,517 @@
+<title>Olymptrade Signal Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one phone-first column; a trading-desk feel without the black-and-neon cliché.
+   Summary first (scan button, live signals), then the record, then what the system learned. */
+:root {
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --fg: #142030;
+  --muted: #5b6878;
+  --line: #dde3ea;
+  --accent: #257de0;
+  --accent-ink: #ffffff;
+  --up: #0a8a48;
+  --up-soft: #e3f4ea;
+  --down: #c93434;
+  --down-soft: #fbe7e7;
+  --warn: #9a6400;
+  --warn-soft: #fff3da;
+  --series: #257de0;
+  --ref: #8a96a5;
+  --font-ui: "IBM Plex Sans Thai", "Noto Sans Thai", "Leelawadee UI", Tahoma, system-ui, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e131a; --panel: #161d27; --fg: #e5ecf4; --muted: #95a2b2; --line: #27313e;
+    --accent: #338ced; --accent-ink: #ffffff; --up: #2fbf71; --up-soft: #12301f;
+    --down: #f06a6a; --down-soft: #3a1a1c; --warn: #e0a83a; --warn-soft: #33270f;
+    --series: #338ced; --ref: #7d8a9a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e131a; --panel: #161d27; --fg: #e5ecf4; --muted: #95a2b2; --line: #27313e;
+  --accent: #338ced; --accent-ink: #ffffff; --up: #2fbf71; --up-soft: #12301f;
+  --down: #f06a6a; --down-soft: #3a1a1c; --warn: #e0a83a; --warn-soft: #33270f;
+  --series: #338ced; --ref: #7d8a9a; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1 { font-size: 1.55rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 1.12rem; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; }
+.lede { color: var(--muted); margin-top: 6px; max-width: 65ch; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+section { display: grid; gap: 12px; min-width: 0; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.sec-note { color: var(--muted); font-size: 0.85rem; }
+
+/* scan control */
+.scan { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: grid; gap: 10px; }
+.scan-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+#scanBtn { font: 600 1.05rem var(--font-ui); background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 999px;
+  padding: 12px 26px; cursor: pointer; min-height: 48px; }
+#scanBtn:disabled { opacity: 0.55; cursor: progress; }
+#scanBtn:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#scanStatus { font-weight: 500; }
+.hint { color: var(--muted); font-size: 0.85rem; }
+.hint.warn { color: var(--warn); }
+
+/* signal cards */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; gap: 8px; min-width: 0; }
+.card.late { opacity: 0.6; }
+.card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.asset { font-weight: 600; font-size: 1.05rem; }
+.chip { font-size: 0.75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.dir { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; border-radius: 8px; padding: 6px 12px; font-size: 1.05rem; width: fit-content; }
+.dir.up { color: var(--up); background: var(--up-soft); }
+.dir.down { color: var(--down); background: var(--down-soft); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 0.88rem; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; }
+.evidence { font-size: 0.82rem; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; }
+.badge { font-size: 0.75rem; font-weight: 600; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
+.badge.warn { color: var(--warn); background: var(--warn-soft); }
+.badge.ok { color: var(--up); background: var(--up-soft); }
+.badge.bad { color: var(--down); background: var(--down-soft); }
+.badge.muted { color: var(--muted); border: 1px solid var(--line); }
+.empty { background: var(--panel); border: 1px dashed var(--line); border-radius: var(--r); padding: 18px; color: var(--muted); }
+
+details { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+details > summary { cursor: pointer; padding: 12px 14px; font-weight: 500; }
+details > .inner { padding: 0 14px 14px; display: grid; gap: 10px; }
+
+/* tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: grid; gap: 2px; }
+.tile .label { color: var(--muted); font-size: 0.82rem; }
+.tile .big { font-family: var(--font-num); font-size: 1.6rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tile .sub { font-size: 0.82rem; color: var(--muted); }
+
+/* tables */
+.tbl-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); }
+td.r, th.r { text-align: right; }
+tr:last-child td { border-bottom: 0; }
+.up-t { color: var(--up); font-weight: 600; }
+.down-t { color: var(--down); font-weight: 600; }
+.muted { color: var(--muted); }
+
+/* dot chart */
+.chart { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; position: relative; }
+.dots { display: grid; gap: 2px; }
+.dot-row { display: grid; grid-template-columns: minmax(96px, 40%) 1fr 52px; align-items: center; gap: 8px; min-height: 28px; padding-block: 2px; border-radius: 6px; cursor: default; }
+.dot-row:hover, .dot-row:focus-visible { background: color-mix(in srgb, var(--series) 8%, transparent); outline: none; }
+.dot-label { font-size: 0.8rem; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.dot-label .base { color: var(--muted); }
+.track { position: relative; height: 22px; }
+.whisker { position: absolute; top: 10px; height: 2px; background: var(--series); opacity: 0.45; border-radius: 2px; }
+.dot { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--series); box-shadow: 0 0 0 2px var(--panel); }
+.dot.base { background: var(--ref); }
+.dot-val { font-family: var(--font-num); font-size: 0.8rem; text-align: right; font-variant-numeric: tabular-nums; }
+.overlay { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.refline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--ref); }
+.refline.be { border-left-color: var(--down); }
+.axis { display: grid; grid-template-columns: minmax(96px, 40%) 1fr 52px; gap: 8px; margin-top: 4px; }
+.ticks { position: relative; height: 18px; font-size: 0.72rem; color: var(--muted); font-family: var(--font-num); }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.78rem; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 14px; height: 0; border-top: 2px dashed var(--ref); vertical-align: middle; margin-right: 6px; }
+.legend i.be { border-top-color: var(--down); }
+.tip { position: absolute; z-index: 2; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  font-size: 0.8rem; box-shadow: 0 6px 20px rgba(0,0,0,0.16); pointer-events: none; max-width: 260px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.notes ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 70ch; }
+@media (prefers-reduced-motion: no-preference) {
+  .card { transition: opacity 200ms ease-out; }
+}
+</style>
+
+<main class="wrap" lang="th">
+  <header>
+    <h1>Olymptrade Signal Lab</h1>
+    <p class="lede" id="summary">กำลังโหลดผลสแกนล่าสุด…</p>
+  </header>
+
+  <section class="scan" id="scan" aria-live="polite">
+    <div class="scan-row">
+      <button id="scanBtn" type="button">หาสัญญาณ</button>
+      <p id="scanStatus">สแกนล่าสุด: —</p>
+    </div>
+    <p class="hint" id="scanHint">กดแล้ว Claude จะสแกนทุกสินทรัพย์ บันทึกผลรอบก่อน และอัปเดตหน้านี้ภายในประมาณ 1–3 นาที</p>
+  </section>
+
+  <section id="signals">
+    <div class="sec-head">
+      <h2>จุดเข้าที่ผ่านเกณฑ์</h2>
+      <span class="sec-note" id="signalsNote"></span>
+    </div>
+    <div class="cards" id="signalList"></div>
+    <details id="trialBox">
+      <summary>จุดที่เจอแต่ยังไม่ผ่านเกณฑ์ (ระบบบันทึกไว้ทดสอบ) <span id="trialCount" class="num"></span></summary>
+      <div class="inner">
+        <p class="hint">จุดเหล่านี้ถูกบันทึกและตัดสินผลเหมือนกัน เพื่อให้ระบบเรียนรู้ว่ากลยุทธ์ไหนใช้ได้จริง ไม่แนะนำให้เข้าเทรด</p>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>สินทรัพย์</th><th>ทิศ</th><th class="r">หมดเวลา</th><th>กลยุทธ์</th><th class="r">ชนะประมาณ</th></tr></thead>
+          <tbody id="trialBody"></tbody>
+        </table></div>
+      </div>
+    </details>
+  </section>
+
+  <section id="record">
+    <div class="sec-head">
+      <h2>ผลจริงที่บันทึกไว้</h2>
+      <span class="sec-note">ตัดสินจากราคาจริงเมื่อครบเวลา</span>
+    </div>
+    <div class="tiles">
+      <div class="tile"><span class="label">จุดที่ผ่านเกณฑ์</span><span class="big" id="tQual">—</span><span class="sub" id="tQualSub">ชนะ — แพ้ —</span></div>
+      <div class="tile"><span class="label">ทุกจุดที่บันทึก (รวมทดลอง)</span><span class="big" id="tAll">—</span><span class="sub" id="tAllSub">ชนะ — แพ้ —</span></div>
+      <div class="tile"><span class="label">รอผล</span><span class="big" id="tPending">—</span><span class="sub">ตัดสินในการสแกนครั้งถัดไป</span></div>
+    </div>
+    <p class="hint" id="breakevenNote"></p>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>เวลา</th><th>สินทรัพย์</th><th>ทิศ</th><th class="r">หมดเวลา</th><th>กลยุทธ์</th><th class="r">เข้า → ออก</th><th>ผล</th></tr></thead>
+      <tbody id="recentBody"></tbody>
+    </table></div>
+  </section>
+
+  <section id="learning">
+    <div class="sec-head">
+      <h2>กลยุทธ์ที่ระบบกำลังเรียนรู้</h2>
+      <span class="sec-note" id="learnNote"></span>
+    </div>
+    <div class="chart" id="chart" role="img" aria-label="อัตราชนะของแต่ละกลยุทธ์เทียบกับจุดคุ้มทุน">
+      <div class="dots" id="dots"></div>
+      <div class="axis"><span></span><div class="ticks" id="ticks"></div><span></span></div>
+      <div class="legend"><span><i class="be"></i>จุดคุ้มทุน (<span id="beLegend" class="num">—</span>)</span><span><i></i>50% (โยนเหรียญ)</span><span>เส้นจาง = ช่วงความเชื่อมั่น 90%</span></div>
+    </div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>กลยุทธ์</th><th class="r">หมดเวลา</th><th>กลุ่ม</th><th class="r">ชนะประมาณ</th><th class="r">โอกาสเกินคุ้มทุน</th><th class="r">ผลจริง ชนะ-แพ้</th><th>สถานะ</th></tr></thead>
+      <tbody id="stratBody"></tbody>
+    </table></div>
+  </section>
+
+  <section id="assets">
+    <div class="sec-head">
+      <h2>สินทรัพย์ทั้งหมด (ชื่อตาม Olymptrade)</h2>
+      <span class="sec-note" id="assetsNote"></span>
+    </div>
+    <div class="filters">
+      <label for="groupSel" class="hint">กลุ่ม</label>
+      <select id="groupSel">
+        <option value="">ทั้งหมด</option>
+        <option value="currencies">Currencies</option>
+        <option value="otc">OTC</option>
+        <option value="indices">Indices</option>
+        <option value="composites">Composites</option>
+        <option value="crypto">Crypto</option>
+        <option value="metals">Metals</option>
+        <option value="commodities">Commodities</option>
+        <option value="stocks">Stocks</option>
+        <option value="etf">ETF</option>
+      </select>
+    </div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>สินทรัพย์</th><th>กลุ่ม</th><th class="r">ราคา</th><th class="r">1 วัน</th><th>แหล่งราคา</th><th class="r">ข้อมูลช้า</th></tr></thead>
+      <tbody id="assetBody"></tbody>
+    </table></div>
+  </section>
+
+  <details class="notes">
+    <summary>ระบบนี้ทำงานอย่างไร และข้อควรรู้</summary>
+    <div class="inner"><ul>
+      <li>ราคาของสินทรัพย์ที่มีในตลาดจริง (สกุลเงิน ดัชนี หุ้น คริปโต โลหะ น้ำมัน ETF) มาจาก Yahoo Finance แบบแท่ง 1 นาที ส่วน OTC และ Composites ซึ่งมีแค่ใน Olymptrade รวมถึงสินทรัพย์ที่ Yahoo แสดงช้า ใช้ราคาแท่ง 5 นาทีจากหน้าเว็บสาธารณะของ Olymptrade</li>
+      <li>ทุกครั้งที่กดหาสัญญาณ ระบบจะตัดสินผลจุดเดิมที่ครบเวลาแล้วจากราคาจริง อัปเดตสถิติของแต่ละกลยุทธ์ แล้วสแกนหาจุดใหม่ กลยุทธ์ที่แพ้ต่อเนื่องจะถูกพักอัตโนมัติ ส่วนกลยุทธ์ที่ชนะสม่ำเสมอจะถูกนำมาใช้</li>
+      <li>ผ่านเกณฑ์ หมายถึงมีโอกาสอย่างน้อย 90% ที่อัตราชนะจริงจะสูงกว่าจุดคุ้มทุน และมีหลักฐานอย่างน้อย 60 ไม้ จุดคุ้มทุนคิดจากผลตอบแทน 85% ถ้าบัญชีของคุณได้น้อยกว่านี้ จุดคุ้มทุนจะสูงขึ้น</li>
+      <li>สถิติเริ่มต้นมาจากการทดสอบย้อนหลัง 5 วัน และนับได้ไม่เกิน 300 ไม้ต่อกลยุทธ์ เพื่อให้ผลจริงมีน้ำหนักมากกว่า</li>
+      <li>ราคาบน Olymptrade อาจต่างจากแหล่งนี้เล็กน้อย และจากกดปุ่มจนเห็นผลใช้เวลา 1–3 นาที ผลในอดีตไม่รับประกันอนาคต ระบบนี้ไม่รับประกันกำไร</li>
+      <li>หน้านี้ไม่ส่งคำสั่งเทรด คุณเป็นคนตัดสินใจเองทุกครั้ง แนะนำให้ทดสอบกับบัญชี Demo ก่อน</li>
+    </ul></div>
+  </details>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const STRAT = {
+    rsi_rev: "RSI กลับตัว", bb_rev: "Bollinger กลับตัว", ema_cross: "EMA 9/21 ตัดกัน",
+    macd_cross: "MACD ตัดกัน", stoch_rev: "Stochastic กลับตัว", three_rev: "สวน 3 แท่ง",
+    momentum: "ตามแท่งล่าสุด", coin: "โยนเหรียญ",
+  };
+  const GROUP = { currencies: "Currencies", crypto: "Crypto", stocks: "Stocks", etf: "ETF", indices: "Indices",
+    metals: "Metals", commodities: "Commodities", otc: "OTC", composites: "Composites" };
+  const GROUP_ORDER = ["currencies", "otc", "indices", "composites", "crypto", "metals", "commodities", "stocks", "etf"];
+  const RESULT = { win: ["ชนะ", "ok"], loss: ["แพ้", "bad"], tie: ["เสมอ", "muted"], void: ["ยกเลิก", "muted"] };
+  const TRIGGER_SERVER = "Claude Code Remote";
+  const S = { scan: null, stats: null, recent: null, pending: null, assets: null, config: null, requestedAt: 0, mcp: null };
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const pct = (x, d = 1) => (x == null || isNaN(x)) ? "—" : (x * 100).toFixed(d) + "%";
+  const clock = (sec) => new Date(sec * 1000).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+  const when = (iso) => iso ? new Date(iso).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+  const price = (p, prec) => (p == null) ? "—" : Number(p).toLocaleString("en-US", { minimumFractionDigits: Math.min(prec ?? 2, 6), maximumFractionDigits: Math.min(prec ?? 2, 6) });
+  const dirNode = (d, big) => { const s = el("span", big ? "dir " + d : (d === "up" ? "up-t" : "down-t"), d === "up" ? "▲ ขึ้น (Up)" : "▼ ลง (Down)"); return s; };
+  const td = (text, cls) => el("td", cls, text);
+
+  // ---------- summary + scan status
+  function renderSummary() {
+    const sc = S.scan, rc = S.recent;
+    if (!sc) { $("summary").textContent = "ยังไม่มีผลสแกน กดหาสัญญาณเพื่อเริ่ม"; return; }
+    const q = (rc && rc.totals && rc.totals.qualified) || { win: 0, loss: 0 };
+    const decided = q.win + q.loss;
+    const rec = decided ? `ผลจริงของจุดที่ผ่านเกณฑ์: ชนะ ${q.win} แพ้ ${q.loss} (${pct(q.win / decided)})` : "ยังไม่มีผลจริงของจุดที่ผ่านเกณฑ์";
+    $("summary").textContent = `สแกน ${sc.assets} สินทรัพย์เมื่อ ${when(sc.at)} พบจุดผ่านเกณฑ์ ${sc.signals.length} จุด จากทั้งหมด ${sc.setups} จุด · ${rec}`;
+    $("scanStatus").textContent = `สแกนล่าสุด: ${when(sc.at)} (ใช้เวลา ${Math.round(sc.seconds)} วินาที)`;
+    $("breakevenNote").textContent = `จุดคุ้มทุนที่ผลตอบแทน ${Math.round(sc.payout * 100)}% คือชนะ ${pct(sc.breakeven, 2)} ต่ำกว่านี้คือขาดทุนในระยะยาว`;
+    $("beLegend").textContent = pct(sc.breakeven, 1);
+    if (S.requestedAt && Date.parse(sc.at) >= S.requestedAt - 5000) {
+      S.requestedAt = 0;
+      $("scanBtn").disabled = false;
+      setHint("สแกนเสร็จแล้ว ผลด้านล่างเป็นรอบล่าสุด", false);
+    }
+  }
+  function setHint(text, warn) { const h = $("scanHint"); h.textContent = text; h.classList.toggle("warn", !!warn); }
+
+  // ---------- signals
+  function signalCard(s, now) {
+    const late = now > s.entry_time + 180;
+    const card = el("article", "card" + (late ? " late" : ""));
+    const top = el("div", "card-top");
+    const name = el("div"); name.append(el("div", "asset", s.name), el("span", "chip", GROUP[s.group] || s.group));
+    top.append(name, late ? el("span", "badge muted", "เลยจังหวะเข้า") : el("span", "badge ok", "ผ่านเกณฑ์"));
+    const kv = el("dl", "kv");
+    const add = (k, v, cls) => { kv.append(el("dt", null, k)); const d = el("dd", cls, v); kv.append(d); return d; };
+    add("หมดเวลา", `${s.expiry} นาที`);
+    add("ราคาตอนออกสัญญาณ", price(s.entry, s.precision), "num");
+    add("ออกสัญญาณเมื่อ", clock(s.entry_time), "num");
+    const left = add("เหลือเวลาเข้า", "—", "num"); left.dataset.until = String(s.entry_time + 180);
+    add("ครบเวลาตอน", clock(s.entry_time + s.expiry * 60), "num");
+    const ev = el("p", "evidence", `${STRAT[s.strategy] || s.strategy} · ชนะประมาณ ${pct(s.wr_mean)} · มั่นใจว่าเกินคุ้มทุน ${pct(s.p_edge, 0)} · หลักฐาน ${s.n_eff} ไม้`);
+    card.append(top, dirNode(s.dir, true), kv, ev);
+    return card;
+  }
+  function renderSignals() {
+    const list = $("signalList"); list.replaceChildren();
+    const sc = S.scan;
+    if (!sc) { list.append(el("p", "empty", "ยังไม่มีผลสแกน")); return; }
+    const now = Date.now() / 1000;
+    if (!sc.signals.length) {
+      list.append(el("p", "empty", "รอบนี้ไม่มีจุดที่ผ่านเกณฑ์ ระบบจะไม่ฝืนให้สัญญาณเมื่อไม่มีหลักฐานพอ ลองกดใหม่ในอีกไม่กี่นาที"));
+    } else {
+      sc.signals.forEach((s) => list.append(signalCard(s, now)));
+    }
+    $("signalsNote").textContent = `รอบ ${when(sc.at)}`;
+    $("trialCount").textContent = `(${sc.trial.length})`;
+    const tb = $("trialBody"); tb.replaceChildren();
+    sc.trial.forEach((s) => {
+      const tr = el("tr");
+      const dirTd = el("td"); dirTd.append(dirNode(s.dir));
+      tr.append(td(s.name), dirTd, td(`${s.expiry} น.`, "r num"), td(STRAT[s.strategy] || s.strategy), td(pct(s.wr_mean), "r num"));
+      tb.append(tr);
+    });
+    tick();
+  }
+  function tick() {
+    const now = Date.now() / 1000;
+    document.querySelectorAll("[data-until]").forEach((n) => {
+      const left = Number(n.dataset.until) - now;
+      n.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}` : "หมดแล้ว";
+    });
+  }
+  setInterval(tick, 1000);
+
+  // ---------- record
+  function renderRecord() {
+    const rc = S.recent;
+    const t = (rc && rc.totals) || { qualified: { win: 0, loss: 0, tie: 0 }, all: { win: 0, loss: 0, tie: 0 } };
+    const tile = (bigId, subId, x) => {
+      const n = x.win + x.loss;
+      $(bigId).textContent = n ? pct(x.win / n) : "—";
+      $(subId).textContent = `ชนะ ${x.win} · แพ้ ${x.loss} · เสมอ ${x.tie || 0}`;
+    };
+    tile("tQual", "tQualSub", t.qualified);
+    tile("tAll", "tAllSub", t.all);
+    $("tPending").textContent = S.pending ? String((S.pending.items || []).length) : "—";
+    const body = $("recentBody"); body.replaceChildren();
+    const items = (rc && rc.items) || [];
+    const shown = items.filter((s) => s.qualified).concat(items.filter((s) => !s.qualified)).slice(0, 40);
+    if (!shown.length) {
+      const tr = el("tr"); const c = td("ยังไม่มีผล จุดแรกจะถูกตัดสินเมื่อครบเวลาและมีการสแกนครั้งถัดไป", "muted"); c.colSpan = 7; tr.append(c); body.append(tr);
+      return;
+    }
+    shown.forEach((s) => {
+      const tr = el("tr");
+      const dirTd = el("td"); dirTd.append(dirNode(s.dir));
+      const res = RESULT[s.status] || [s.status, "muted"];
+      const resTd = el("td"); resTd.append(el("span", "badge " + res[1], res[0]));
+      if (s.qualified) resTd.append(" ", el("span", "badge muted", "ผ่านเกณฑ์"));
+      tr.append(td(clock(s.entry_time), "num"), td(s.name), dirTd, td(`${s.expiry} น.`, "r num"),
+        td(STRAT[s.strategy] || s.strategy), td(`${price(s.entry, s.precision)} → ${price(s.exit, s.precision)}`, "r num"), resTd);
+      body.append(tr);
+    });
+  }
+
+  // ---------- learning chart + table
+  function renderLearning() {
+    const st = S.stats; const dots = $("dots"); const ticks = $("ticks");
+    dots.replaceChildren(); ticks.replaceChildren();
+    if (!st) return;
+    const be = st.breakeven;
+    const agg = {};
+    st.rows.forEach((r) => {
+      const k = r.strategy + "|" + r.expiry;
+      const a = agg[k] || (agg[k] = { strategy: r.strategy, expiry: r.expiry, w: 0, l: 0, lw: 0, ll: 0, baseline: r.baseline });
+      a.w += r.bt_w + r.live_w; a.l += r.bt_l + r.live_l; a.lw += r.live_w; a.ll += r.live_l;
+    });
+    const rows = Object.values(agg).filter((a) => a.w + a.l > 0).map((a) => {
+      const n = a.w + a.l, wr = a.w / n, se = Math.sqrt(wr * (1 - wr) / n);
+      return { ...a, n, wr, lo: wr - 1.645 * se, hi: wr + 1.645 * se };
+    }).sort((x, y) => (x.baseline - y.baseline) || (y.wr - x.wr));
+    const lo = Math.min(0.44, ...rows.map((r) => r.lo)) - 0.01, hi = Math.max(0.6, ...rows.map((r) => r.hi)) + 0.01;
+    const X = (v) => ((v - lo) / (hi - lo)) * 100 + "%";
+    const chart = $("chart");
+    let tip = chart.querySelector(".tip");
+    if (!tip) { tip = el("div", "tip"); tip.hidden = true; chart.append(tip); }
+    rows.forEach((r) => {
+      const row = el("div", "dot-row"); row.tabIndex = 0;
+      const label = el("span", "dot-label");
+      label.append(document.createTextNode(`${STRAT[r.strategy] || r.strategy} · ${r.expiry} น.`));
+      if (r.baseline) label.append(el("span", "base", " (ฐานเทียบ)"));
+      const track = el("div", "track");
+      const wsk = el("div", "whisker"); wsk.style.left = X(Math.max(lo, r.lo)); wsk.style.width = `calc(${X(Math.min(hi, r.hi))} - ${X(Math.max(lo, r.lo))})`;
+      const dot = el("div", "dot" + (r.baseline ? " base" : "")); dot.style.left = X(r.wr);
+      track.append(wsk, dot);
+      row.append(label, track, el("span", "dot-val", pct(r.wr)));
+      const show = () => {
+        tip.replaceChildren(
+          el("div", null, `${STRAT[r.strategy]} · หมดเวลา ${r.expiry} นาที`),
+          el("div", "num", `ชนะ ${pct(r.wr)} จาก ${r.n.toLocaleString()} ไม้ (ช่วง 90%: ${pct(r.lo)}–${pct(r.hi)})`),
+          el("div", "num", `ผลจริงหลังเปิดใช้: ชนะ ${r.lw} แพ้ ${r.ll}`),
+          el("div", "muted", r.wr > be ? "สูงกว่าจุดคุ้มทุน" : "ต่ำกว่าจุดคุ้มทุน"));
+        tip.hidden = false;
+        const cr = chart.getBoundingClientRect(), rr = row.getBoundingClientRect();
+        const top = rr.bottom - cr.top + 4;
+        tip.style.top = (top + tip.offsetHeight > chart.clientHeight ? rr.top - cr.top - tip.offsetHeight - 4 : top) + "px";
+        tip.style.left = Math.max(8, Math.min(chart.clientWidth - tip.offsetWidth - 8, rr.left - cr.left + rr.width * 0.38)) + "px";
+      };
+      const hide = () => { tip.hidden = true; };
+      row.addEventListener("pointerenter", show); row.addEventListener("pointerleave", hide);
+      row.addEventListener("focus", show); row.addEventListener("blur", hide);
+      row.addEventListener("click", show);
+      dots.append(row);
+    });
+    // reference lines across all track columns
+    requestAnimationFrame(() => {
+      chart.querySelectorAll(".overlay").forEach((n) => n.remove());
+      const first = dots.querySelector(".track"); if (!first) return;
+      const cr = chart.getBoundingClientRect(), tr = first.getBoundingClientRect();
+      const ov = el("div", "overlay"); ov.style.left = (tr.left - cr.left) + "px"; ov.style.width = tr.width + "px";
+      ov.style.top = (dots.offsetTop) + "px"; ov.style.height = dots.offsetHeight + "px"; ov.style.bottom = "auto";
+      const l50 = el("div", "refline"); l50.style.left = X(0.5);
+      const lbe = el("div", "refline be"); lbe.style.left = X(be);
+      ov.append(l50, lbe); chart.append(ov);
+    });
+    for (let v = Math.ceil(lo * 20) / 20; v <= hi; v += 0.05) {
+      const s = el("span", null, Math.round(v * 100) + "%"); s.style.left = X(v); ticks.append(s);
+    }
+    chart.setAttribute("aria-label", "อัตราชนะของแต่ละกลยุทธ์: " + rows.map((r) => `${STRAT[r.strategy]} ${r.expiry} นาที ${pct(r.wr)}`).join(", ") + ` จุดคุ้มทุน ${pct(be)}`);
+    const active = st.rows.filter((r) => !r.baseline).length;
+    const qual = st.rows.filter((r) => r.qualified).length;
+    $("learnNote").textContent = `ใช้งาน ${qual} จาก ${active} ชุด (กลยุทธ์ × เวลา × กลุ่ม) · อัปเดต ${when(st.updated)}`;
+    const body = $("stratBody"); body.replaceChildren();
+    st.rows.filter((r) => !r.baseline).slice(0, 18).forEach((r) => {
+      const tr = el("tr");
+      const status = el("td"); status.append(el("span", "badge " + (r.qualified ? "ok" : "muted"), r.qualified ? "ใช้ส่งสัญญาณ" : "พัก"));
+      tr.append(td(STRAT[r.strategy] || r.strategy), td(`${r.expiry} น.`, "r num"), td(GROUP[r.group] || r.group),
+        td(pct(r.wr_mean), "r num"), td(pct(r.p_edge, 0), "r num"), td(`${r.live_w}-${r.live_l}`, "r num"), status);
+      body.append(tr);
+    });
+  }
+
+  // ---------- assets
+  function renderAssets() {
+    const a = S.assets; const body = $("assetBody"); body.replaceChildren();
+    if (!a) return;
+    const g = $("groupSel").value;
+    const items = a.items.filter((x) => !g || x.group === g)
+      .sort((x, y) => (GROUP_ORDER.indexOf(x.group) - GROUP_ORDER.indexOf(y.group)) || x.name.localeCompare(y.name));
+    items.forEach((x) => {
+      const tr = el("tr");
+      const chg = x.change_1d;
+      const late = x.delay_min == null || x.delay_min > 7;
+      tr.append(td(x.name), td(GROUP[x.group] || x.group), td(price(x.price, x.precision), "r num"),
+        td(chg == null ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(2) + "%", "r num " + (chg > 0 ? "up-t" : chg < 0 ? "down-t" : "")),
+        td(x.source), td(x.delay_min == null ? "—" : (late ? "ปิด/ช้า " : "") + Math.round(x.delay_min) + " น.", "r num" + (late ? " muted" : "")));
+      body.append(tr);
+    });
+    const fresh = a.items.filter((x) => x.delay_min != null && x.delay_min <= 7).length;
+    $("assetsNote").textContent = `${a.items.length} สินทรัพย์ · ราคาสดพอใช้สแกน ${fresh} ตัว · ${when(a.updated)}`;
+  }
+  $("groupSel").addEventListener("change", renderAssets);
+
+  // ---------- scan button
+  async function requestScan() {
+    const btn = $("scanBtn");
+    const triggerId = S.config && S.config.trigger_id;
+    if (!S.mcp || !triggerId) {
+      setHint("ปุ่มนี้ใช้ได้เมื่อเปิดหน้าใน claude.ai ด้วยบัญชีเจ้าของ หรือพิมพ์ “หาสัญญาณ” ในแชทกับ Claude แทนก็ได้", true);
+      return;
+    }
+    btn.disabled = true;
+    setHint("กำลังส่งคำขอให้ Claude…", false);
+    try {
+      await S.mcp.callTool(TRIGGER_SERVER, "fire_trigger", { trigger_id: triggerId, text: "Scan requested from the Signal Lab page at " + new Date().toISOString() }, { cache: false });
+      S.requestedAt = Date.now();
+      setHint("ส่งคำขอแล้ว Claude กำลังสแกน หน้านี้จะอัปเดตเองเมื่อเสร็จ (ประมาณ 1–3 นาที)", false);
+      setTimeout(() => { if (S.requestedAt) { btn.disabled = false; setHint("ยังไม่เห็นผลรอบใหม่ ถ้ายังไม่มาใน 2–3 นาที ลองกดอีกครั้ง หรือพิมพ์ “หาสัญญาณ” ในแชท", true); } }, 300000);
+    } catch (e) {
+      btn.disabled = false;
+      const code = e && e.code;
+      const msg = {
+        not_in_manifest: "หน้านี้ยังไม่ได้รับอนุญาตให้ใช้ Claude Code Remote เปิดเมนู Permissions ของหน้านี้แล้วอนุญาต จากนั้นกดอีกครั้ง",
+        server_not_connected: "บัญชีนี้ยังไม่ได้เชื่อม Claude Code Remote เพิ่มได้ที่ claude.ai Settings → Connectors หรือพิมพ์ “หาสัญญาณ” ในแชทแทน",
+        needs_reauth: "ต้องเชื่อม Claude Code Remote ใหม่ที่ claude.ai Settings → Connectors",
+        blocked_by_policy: "องค์กรของคุณไม่อนุญาตการกดสแกนจากหน้านี้ พิมพ์ “หาสัญญาณ” ในแชทแทน",
+        tool_error: "Claude รับคำขอไม่ได้: " + ((e && e.message) || "ไม่ทราบสาเหตุ") + " ลองพิมพ์ “หาสัญญาณ” ในแชทแทน",
+        server_unavailable: "ระบบไม่ตอบชั่วคราว คำขออาจถูกส่งไปแล้ว รอ 1 นาทีก่อนกดอีกครั้ง",
+      }[code] || "ส่งคำขอไม่สำเร็จ ลองอีกครั้ง หรือพิมพ์ “หาสัญญาณ” ในแชทกับ Claude";
+      setHint(msg, true);
+    }
+  }
+  $("scanBtn").addEventListener("click", requestScan);
+
+  // ---------- data
+  function renderAll() { renderSummary(); renderSignals(); renderRecord(); renderLearning(); renderAssets(); }
+  renderAll();
+  window.addEventListener("resize", () => renderLearning());
+
+  (async () => {
+    const db = await claude.use("db");
+    if (!db) {
+      $("summary").textContent = "เปิดหน้านี้ใน claude.ai เพื่อดูผลสแกนล่าสุด";
+      return;
+    }
+    ["scan", "stats", "recent", "pending", "assets", "config"].forEach((name) => {
+      db.doc("lab/" + name).onSnapshot((snap) => {
+        S[name] = snap.exists ? snap.data() : null;
+        if (name === "scan") { renderSummary(); renderSignals(); }
+        else if (name === "stats") renderLearning();
+        else if (name === "recent" || name === "pending") { renderRecord(); renderSummary(); }
+        else if (name === "assets") renderAssets();
+      }, () => { $("summary").textContent = "โหลดข้อมูลไม่สำเร็จ ลองเปิดหน้านี้ใหม่"; });
+    });
+  })();
+  claude.use("mcp").then((m) => { S.mcp = m; });
+})();
+</script>
