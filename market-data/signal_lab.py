@@ -45,6 +45,7 @@ PRIOR_CAP = 300                    # backtest counts at most this many trades pe
 MAX_DELAY = {60: 3.0, 300: 7.0}    # minutes a feed may lag and still give setups
 RECENT_KEEP = 300
 PENDING_CAP = 600
+ENTRY_LAG = 60                     # seconds between a signal and the earliest fair entry
 SIGNALS_SHOWN = 30
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1m&range={rng}"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"
@@ -372,24 +373,32 @@ def iso(t: float) -> str:
     return datetime.fromtimestamp(t, tz=timezone.utc).isoformat(timespec="seconds")
 
 
-def settle(pending: list[dict], prices: dict[str, list[tuple[int, float]]], now: float):
+def entry_time_for(signal_time: float, bar: int) -> int:
+    """The trade is measured from the first bar close at least ENTRY_LAG after the signal,
+    so nothing that happened before a person could act on it counts."""
+    return int(math.ceil((signal_time + ENTRY_LAG) / bar) * bar)
+
+
+def settle(pending: list[dict], prices: dict, now: float):
+    """Entry = close of the bar ending at entry_time; exit = close of the bar ending expiry later."""
     still, done = [], []
     for s in pending:
-        series = (prices.get(s["pair"]) or {}).get(s["src"]) or []
+        series = dict((prices.get(s["pair"]) or {}).get(s["src"]) or [])
         bar = s["bar"]
         exit_time = s["entry_time"] + s["expiry"] * 60
-        if exit_time + 30 > now or (series and series[-1][0] + bar < exit_time):
+        last_close = max(series) + bar if series else 0
+        if exit_time + 30 > now or last_close < exit_time:
             if now - exit_time > 5 * 86400:  # data never arrived: give up, count nothing
                 done.append({**s, "status": "void", "settled_at": iso(now)})
             else:
                 still.append(s)
             continue
-        target = exit_time - bar  # start of the bar that closes at exit_time
-        exit_bar = next((c for t, c in series if t == target), None)
-        if exit_bar is None:  # market closed or gap at expiry
+        entry = series.get(s["entry_time"] - bar)
+        exit_ = series.get(exit_time - bar)
+        if entry is None or exit_ is None:  # market closed or a gap: no fair result
             done.append({**s, "status": "void", "settled_at": iso(now)})
             continue
-        done.append({**s, "status": outcome(s["dir"], s["entry"], exit_bar), "exit": exit_bar,
+        done.append({**s, "status": outcome(s["dir"], entry, exit_), "entry": entry, "exit": exit_,
                      "settled_at": iso(now)})
     return still, done
 
@@ -427,7 +436,8 @@ def scan(assets: list[dict], prices: dict, stats: dict[str, dict], now: float, s
                     "id": f"{scan_id}-{a['pair']}-{name}-{expiry}", "scan": scan_id,
                     "pair": a["pair"], "name": a["name"], "group": a["group"], "dir": d,
                     "strategy": name, "expiry": expiry, "bar": bar, "src": src,
-                    "entry": closes[i], "entry_time": series[-1][0] + bar,
+                    "ref_price": closes[i], "signal_time": int(now),
+                    "entry_time": entry_time_for(now, bar),
                     "delay_min": delay, "precision": a["precision"],
                     "wr_mean": round(sc["wr_mean"], 4), "p_edge": round(sc["p_edge"], 4),
                     "n_eff": round(sc["n_eff"]), "qualified": sc["qualified"],

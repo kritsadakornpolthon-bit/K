@@ -232,6 +232,7 @@ select { font: inherit; color: var(--fg); background: var(--panel); border: 1px 
     <summary>ระบบนี้ทำงานอย่างไร และข้อควรรู้</summary>
     <div class="inner"><ul>
       <li>ราคาของสินทรัพย์ที่มีในตลาดจริง (สกุลเงิน ดัชนี หุ้น คริปโต โลหะ น้ำมัน ETF) มาจาก Yahoo Finance แบบแท่ง 1 นาที ส่วน OTC และ Composites ซึ่งมีแค่ใน Olymptrade รวมถึงสินทรัพย์ที่ Yahoo แสดงช้า ใช้ราคาแท่ง 5 นาทีจากหน้าเว็บสาธารณะของ Olymptrade</li>
+      <li>ผลของแต่ละจุดวัดจากราคาปิดของแท่งแรกที่ปิดหลังออกสัญญาณอย่างน้อย 1 นาที (เวลาเข้าเทรดบนการ์ด) ถึงแท่งที่ปิดตอนครบเวลา ไม่นับสิ่งที่เกิดก่อนคุณจะเห็นสัญญาณ</li>
       <li>ทุกครั้งที่กดหาสัญญาณ ระบบจะตัดสินผลจุดเดิมที่ครบเวลาแล้วจากราคาจริง อัปเดตสถิติของแต่ละกลยุทธ์ แล้วสแกนหาจุดใหม่ กลยุทธ์ที่แพ้ต่อเนื่องจะถูกพักอัตโนมัติ ส่วนกลยุทธ์ที่ชนะสม่ำเสมอจะถูกนำมาใช้</li>
       <li>ผ่านเกณฑ์ หมายถึงมีโอกาสอย่างน้อย 90% ที่อัตราชนะจริงจะสูงกว่าจุดคุ้มทุน และมีหลักฐานอย่างน้อย 60 ไม้ จุดคุ้มทุนคิดจากผลตอบแทน 85% ถ้าบัญชีของคุณได้น้อยกว่านี้ จุดคุ้มทุนจะสูงขึ้น</li>
       <li>สถิติเริ่มต้นมาจากการทดสอบย้อนหลัง 5 วัน และนับได้ไม่เกิน 300 ไม้ต่อกลยุทธ์ เพื่อให้ผลจริงมีน้ำหนักมากกว่า</li>
@@ -285,7 +286,7 @@ select { font: inherit; color: var(--fg); background: var(--panel); border: 1px 
 
   // ---------- signals
   function signalCard(s, now) {
-    const late = now > s.entry_time + 180;
+    const late = now > s.entry_time + 120;
     const card = el("article", "card" + (late ? " late" : ""));
     const top = el("div", "card-top");
     const name = el("div"); name.append(el("div", "asset", s.name), el("span", "chip", GROUP[s.group] || s.group));
@@ -293,9 +294,10 @@ select { font: inherit; color: var(--fg); background: var(--panel); border: 1px 
     const kv = el("dl", "kv");
     const add = (k, v, cls) => { kv.append(el("dt", null, k)); const d = el("dd", cls, v); kv.append(d); return d; };
     add("หมดเวลา", `${s.expiry} นาที`);
-    add("ราคาตอนออกสัญญาณ", price(s.entry, s.precision), "num");
-    add("ออกสัญญาณเมื่อ", clock(s.entry_time), "num");
-    const left = add("เหลือเวลาเข้า", "—", "num"); left.dataset.until = String(s.entry_time + 180);
+    add("ราคาตอนออกสัญญาณ", price(s.ref_price, s.precision), "num");
+    add("ออกสัญญาณเมื่อ", clock(s.signal_time), "num");
+    add("เข้าเทรดตอน", clock(s.entry_time), "num");
+    const left = add("นับถอยหลังถึงเวลาเข้า", "—", "num"); left.dataset.until = String(s.entry_time);
     add("ครบเวลาตอน", clock(s.entry_time + s.expiry * 60), "num");
     const ev = el("p", "evidence", `${STRAT[s.strategy] || s.strategy} · ชนะประมาณ ${pct(s.wr_mean)} · มั่นใจว่าเกินคุ้มทุน ${pct(s.p_edge, 0)} · หลักฐาน ${s.n_eff} ไม้`);
     card.append(top, dirNode(s.dir, true), kv, ev);
@@ -326,7 +328,7 @@ select { font: inherit; color: var(--fg); background: var(--panel); border: 1px 
     const now = Date.now() / 1000;
     document.querySelectorAll("[data-until]").forEach((n) => {
       const left = Number(n.dataset.until) - now;
-      n.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}` : "หมดแล้ว";
+      n.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}` : left > -120 ? "เข้าได้ตอนนี้" : "เลยเวลาแล้ว";
     });
   }
   setInterval(tick, 1000);
