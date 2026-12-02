@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+/* ทดสอบหน้าเว็บจริงใน Chromium (Playwright): node tools/uitest.js [makhos-helper.html]
+   เดินเกมผ่านหน้าจอเหมือนผู้ใช้: ให้คิด → เดินตาม → ใส่ตาคู่ต่อสู้ → คิดอัตโนมัติ → ย้อนกลับ → แก้กระดาน → ทบทวนเกม → เปิดใหม่แล้วข้อมูลยังอยู่ */
+const path = require("path"), fs = require("fs");
+const { chromium } = require("playwright");
+const file = path.resolve(process.argv[2] || path.join(__dirname, "..", "makhos-helper.html"));
+let fails = 0;
+const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) fails++; };
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  page.on("console", m => { if (m.type() === "error" && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  await page.goto("file://" + file);
+  await page.waitForFunction(() => document.querySelectorAll("#board .cell.play").length === 32);
+  ok(await page.locator("#board .cap.us").count() === 8 && await page.locator("#board .cap.them").count() === 8, "start position: 8 men each");
+  await page.waitForFunction(() => /พร้อมใช้|ใช้ไม่ได้|ปิดอยู่/.test(document.getElementById("tbInfo").textContent), null, { timeout: 15000 });
+  ok(/พร้อมใช้/.test(await page.locator("#tbInfo").textContent()), "tablebase loaded: " + (await page.locator("#tbInfo").textContent()));
+  ok(await page.evaluate(() => !ENG.local), "engine runs in a Web Worker");
+
+  const think = async (label) => {
+    const t0 = Date.now();
+    await page.waitForFunction(() => { const g = document.getElementById("btnGo"); return g.classList.contains("apply") && !/ยังคิดต่ออยู่/.test(g.textContent) && document.querySelector("#result .headline") && !document.getElementById("result").dataset.live; }, null, { timeout: 20000 });
+    const mv = (await page.locator("#result .headline").first().textContent()).trim();
+    ok(/^\d+[-×]\d+/.test(mv), label + " → " + mv + " (" + (Date.now() - t0) + "ms)");
+    return mv;
+  };
+  // 1) ให้คิดตาแรก แล้วเดินตาม
+  await page.click("#btnGo");
+  const m1 = await think("first analysis");
+  await page.waitForFunction(() => { const p = document.getElementById("planLine"); return !p || !p.classList.contains("wait"); }, null, { timeout: 10000 });
+  ok(await page.locator("#planLine span").count() >= 2, "plan line shown: " + (await page.locator("#planLine").textContent().catch(() => "")));
+  await page.click("#btnGo");                                  // เดินตามนี้
+  await page.waitForFunction(() => document.querySelector('#segTurn button[data-v="them"]').getAttribute("aria-pressed") === "true");
+  ok(true, "applied our move, turn passed to the opponent");
+  // 2) ใส่ตาคู่ต่อสู้ด้วยการแตะ: เลือกตาแรกที่ถูกกติกา
+  const oppMove = await page.evaluate(() => { const m = genMoves(board, toMove())[0]; return [m.path[0], m.path[m.path.length - 1]]; });
+  await page.click('#board .cell[data-sq="' + oppMove[0] + '"]');
+  ok(await page.locator("#board .cell.dest").count() >= 1, "tapping an opponent man shows destinations");
+  await page.click('#board .cell[data-sq="' + oppMove[1] + '"]');
+  await think("auto analysis after opponent's move");
+  ok(await page.locator("#result .notes li").count() >= 1, "explanatory notes shown");
+  // 3) เดินต่ออีกหลายตา (เราเดินตามเครื่อง เขาเดินตาแรกที่ถูกกติกา) เพื่อให้มีเกมไว้ทบทวน
+  for (let i = 0; i < 5; i++) {
+    await page.click("#btnGo");
+    await page.waitForFunction(() => !turnIsUs || genMoves(board, toMove()).length === 0);
+    const over = await page.evaluate(() => genMoves(board, toMove()).length === 0);
+    if (over) break;
+    const om = await page.evaluate(() => { const L = genMoves(board, toMove()); const m = L[Math.floor(L.length / 2)]; doMove(m, toMove()); return m.path.join("-"); });
+    if (await page.evaluate(() => genMoves(board, toMove()).length === 0)) break;
+    await think("move " + (i + 2) + " after opponent " + om);
+  }
+  const moveNo = await page.evaluate(() => moveNo);
+  ok(moveNo >= 6, "played " + moveNo + " plies through the UI");
+  // 4) ย้อนกลับ
+  await page.click("#btnUndo");
+  ok(await page.evaluate(() => moveNo) === moveNo - 1, "undo takes back one ply");
+  // 5) เปิดใหม่ เกมยังอยู่
+  const snap = await page.evaluate(() => Array.from(board).join(","));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll("#board .cell.play").length === 32);
+  ok(await page.evaluate(() => Array.from(board).join(",")) === snap, "game restored after reload");
+  // 6) ทบทวนเกม
+  await page.click("#btnReview");
+  await page.waitForFunction(() => /ทบทวนเกม/.test(document.getElementById("result").textContent), null, { timeout: 5000 });
+  const tR = Date.now();
+  await page.waitForFunction(() => review && review.done, null, { timeout: 120000 });
+  ok(true, "review finished in " + ((Date.now() - tR) / 1000).toFixed(1) + "s: " + (await page.locator("#result .sub").last().textContent()).trim());
+  ok(await page.locator("#result .evgraph svg").count() === 1, "advantage graph drawn");
+  const rows = page.locator("#result .revrow[data-i]");
+  if (await rows.count()) { await page.evaluate(() => document.querySelector("#result details.allmoves").open = true); await rows.first().click();
+    ok(!(await page.locator("#viewBar").isHidden()), "viewing a reviewed position"); await page.click("#btnViewBack"); ok(await page.locator("#viewBar").isHidden(), "back to the current game"); }
+  // 7) ระหว่างทบทวน สั่งคิดตาเดินแทรก ต้องตอบได้ทันที (ไม่รอคิวทบทวน)
+  await page.click("#btnReview");
+  await page.waitForTimeout(300);
+  const tA = Date.now();
+  await page.evaluate(() => runAnalysis());
+  await page.waitForFunction(() => document.getElementById("btnGo").classList.contains("apply"), null, { timeout: 20000 });
+  ok(Date.now() - tA < 1500, "analysis requested during a review shows a first move in " + (Date.now() - tA) + "ms");
+  await think("analysis during review completes");
+  // 8) แก้กระดาน: ล้าง วางฮอส แล้วคิด (ท้ายเกมจากตาราง)
+  await page.click('#segMode button[data-v="edit"]');
+  await page.click("#btnClear");
+  const put = async (brush, sq) => { await page.click('#brushes button[data-v="' + brush + '"]'); await page.click('#board .cell[data-sq="' + sq + '"]'); };
+  await put(2, 14); await put(2, 19); await put(-2, 32);
+  await page.click('#segMode button[data-v="play"]');
+  await page.click('#segTurn button[data-v="us"]');
+  await page.click("#btnGo");
+  await think("2 kings vs 1 king");
+  const txt = await page.locator("#result").textContent();
+  ok(/ชนะ/.test(txt), "endgame verdict mentions a win: " + txt.replace(/\s+/g, " ").slice(0, 110));
+  // 9) ตั้งต้นใหม่ + กลับด้านกระดาน + สลับฝั่ง
+  await page.click("#btnNew");
+  ok(await page.evaluate(() => isStartBoard() && moveNo === 0), "new game resets the board");
+  await page.click("#btnFlip"); await page.click('#segSide button[data-v="high"]');
+  ok(await page.evaluate(() => !usIsLow && US() === -1), "switching sides works");
+  await page.click('#segSide button[data-v="low"]');
+  ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
+  await page.screenshot({ path: path.join(__dirname, "..", "work", "uitest.png"), fullPage: true }).catch(() => {});
+  await browser.close();
+  console.log(fails ? "FAILED " + fails : "ALL OK");
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });

@@ -9,6 +9,7 @@
      --threads N     จำนวนเธรด (ค่าตั้งต้น 2)
      --openings F    ไฟล์ตำแหน่งเปิด (ค่าตั้งต้น tools/openings.json)   --offset K  เริ่มจากตำแหน่งเปิดที่ K
      --opta/--optb   JSON ของ opt ที่ส่งให้ searchStart (เช่น '{"margin":26}')
+     --varya/--varyb N  สุ่มเลือกในกลุ่มตาที่ near และคะแนนห่างตาดีสุดไม่เกิน N (จำลอง "สลับแนวเล่น"; ใช้คู่กับ margin)
      --pgn F         บันทึกตาเดินทุกเกมลงไฟล์ (JSON lines)  */
 const { Worker, isMainThread, parentPort, workerData } = require("worker_threads");
 const path = require("path"), fs = require("fs");
@@ -46,7 +47,13 @@ function playGame(A, B, REF, op, aSide, lim, limB, optA, optB, maxPlies) {
     const me = side === aSide ? A : B, keys = side === aSide ? keysA : keysB;
     const res = me.think(board, side, side === aSide ? lim : limB, keys.slice(), side === aSide ? optA : optB);
     if (!res.moves.length) return { r: side === aSide ? -1 : 1, why: "nomove", ply, moves, nodesA, nodesB, depA, depB, nA, nB };
-    const mv = res.moves[0].mv;
+    let mv = res.moves[0].mv;
+    /* จำลองตัวเลือก "สลับแนวเล่น" ของหน้าเว็บ: สุ่มในกลุ่มตาที่พิสูจน์แล้วว่าดีใกล้เคียงตาดีสุด (ต้องใช้คู่กับ margin) */
+    const vary = side === aSide ? VARY.a : VARY.b;
+    if (vary > 0 && res.moves.length > 1 && Math.abs(res.moves[0].sc) < 1e7) {
+      const top = res.moves[0].sc, c = res.moves.filter((m, i) => i === 0 || (m.near && m.sc > top - vary));
+      mv = c[Math.floor(VARY.rnd() * c.length)].mv;
+    }
     /* ตรวจว่าตาที่เอนจินเลือกถูกกติกาจริง (เทียบกับตัวสร้างตาเดินของรุ่นอ้างอิง) */
     if (!legal.some(m => REF.sameMove(m, mv))) return { r: side === aSide ? -1 : 1, why: "ILLEGAL " + me.name + " " + mv.path.join("-") + " @ " + k, ply, moves, nodesA, nodesB, depA, depB, nA, nB };
     if (side === aSide) { nodesA += res.nodes; depA += res.depth; nA++; } else { nodesB += res.nodes; depB += res.depth; nB++; }
@@ -60,8 +67,10 @@ function playGame(A, B, REF, op, aSide, lim, limB, optA, optB, maxPlies) {
   return { r: 0, why: "maxply", ply: maxPlies, moves, nodesA, nodesB, depA, depB, nA, nB };
 }
 
+const VARY = { a: 0, b: 0, rnd: Math.random };
 if (!isMainThread) {
   const w = workerData;
+  VARY.a = w.varyA || 0; VARY.b = w.varyB || 0; VARY.rnd = require("./load.js").rng(w.seed || 1);
   const A = load(w.a, w.tba, "A"), B = load(w.b, w.tbb, "B");
   const REF = loadEngine(path.join(__dirname, "baseline", "engine-v4.js"), { tb: DEF_TB, name: "ref" });
   parentPort.on("message", job => {
@@ -82,7 +91,8 @@ if (!isMainThread) {
   const jobs = [];
   for (let i = 0; i < games; i++) jobs.push({ id: i, fen: ops[(offset + (i >> 1)) % ops.length], aSide: i % 2 === 0 ? 1 : -1 });
   const wd = { a: path.resolve(o.a), b: path.resolve(o.b), tba: tbFor(o.a, o.tba), tbb: tbFor(o.b, o.tbb), lim, limB,
-    optA: o.opta ? JSON.parse(o.opta) : undefined, optB: o.optb ? JSON.parse(o.optb) : undefined, maxPlies: +(o.maxplies || 300) };
+    optA: o.opta ? JSON.parse(o.opta) : undefined, optB: o.optb ? JSON.parse(o.optb) : undefined, maxPlies: +(o.maxplies || 300),
+    varyA: +(o.varya || 0), varyB: +(o.varyb || 0), seed: +(o.seed || 1) };
   let next = 0, done = 0, W = 0, D = 0, L = 0, nodesA = 0, nodesB = 0, depA = 0, depB = 0, nA = 0, nB = 0, illegal = 0;
   const why = {}, t0 = Date.now(), pairs = new Map(), log = o.pgn ? fs.createWriteStream(o.pgn) : null;
   const quiet = !!o.quiet;
@@ -104,7 +114,7 @@ if (!isMainThread) {
   }
   let alive = threads;
   for (let t = 0; t < threads; t++) {
-    const w = new Worker(__filename, { workerData: wd });
+    const w = new Worker(__filename, { workerData: Object.assign({}, wd, { seed: wd.seed * 1000 + t }) });
     const feed = () => { if (next < jobs.length) w.postMessage(jobs[next++]); else { w.postMessage(null); } };
     w.on("message", m => {
       if (m.ready) { feed(); return; }
