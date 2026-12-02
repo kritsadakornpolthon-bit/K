@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>หมากฮอส — ตัวช่วยหาตาเดิน</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0E1917; --panel:#172723; --panel2:#1D322C;
+  --line:#28453D; --line2:#35594F;
+  --bone:#E4DAC2; --sq:#2E5C52; --sq-hi:#3A7466;
+  --text:#E8E4D6; --muted:#8FA79E;
+  --us:#D5DBDD; --us-dark:#9AA4A8;
+  --them:#D96A38; --them-dark:#A34A24;
+  --gold:#F2C14E; --bad:#D65A4E; --good:#7BC08A;
+  --r:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  background:radial-gradient(120% 70% at 50% -10%, #1A302B 0%, var(--bg) 62%) fixed, var(--bg);
+  color:var(--text);
+  font-family:"IBM Plex Sans Thai","Noto Sans Thai","Sarabun",-apple-system,BlinkMacSystemFont,sans-serif;
+  font-size:15px; line-height:1.55;
+  padding:calc(14px + env(safe-area-inset-top)) 14px calc(34px + env(safe-area-inset-bottom));
+  max-width:520px; margin:0 auto;
+}
+h1{font-family:"Bai Jamjuree","IBM Plex Sans Thai",sans-serif; font-weight:700;
+   font-size:26px; line-height:1.15; letter-spacing:-.01em; margin:2px 0 4px}
+.lede{color:var(--muted); font-size:13.5px; margin:0 0 16px}
+.field{margin-bottom:11px}
+.field > span{display:block; font-size:12.5px; color:var(--muted); margin-bottom:5px}
+.seg{display:flex; gap:4px; background:var(--panel); border:1px solid var(--line);
+     border-radius:11px; padding:4px}
+.seg button{flex:1; appearance:none; border:0; border-radius:8px; padding:9px 6px;
+  background:transparent; color:var(--muted); font:inherit; font-size:14px; font-weight:500;
+  cursor:pointer; transition:background .14s,color .14s}
+.seg button[aria-pressed="true"]{background:var(--panel2); color:var(--text)}
+.seg button.us[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--us-dark)}
+.seg button.them[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--them-dark)}
+.seg button:focus-visible{outline:2px solid var(--gold); outline-offset:1px}
+
+.boardtop{display:flex; align-items:baseline; justify-content:space-between;
+          font-size:12.5px; color:var(--muted); margin:14px 0 7px; gap:8px}
+.iconbtn{appearance:none; background:var(--panel); border:1px solid var(--line);
+  color:var(--muted); border-radius:8px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer}
+.iconbtn:focus-visible{outline:2px solid var(--gold)}
+.boardbox{position:relative}
+.arrows{position:absolute;inset:6px;pointer-events:none;overflow:visible}
+.styles{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);
+  border-radius:11px;padding:4px;margin:0 0 12px}
+.styles button{flex:1;appearance:none;border:0;border-radius:8px;padding:8px 4px;background:transparent;
+  color:var(--muted);font:inherit;font-size:13px;cursor:pointer;line-height:1.3}
+.styles button[aria-pressed="true"]{background:var(--panel2);color:var(--text);font-weight:600}
+.styles button:focus-visible{outline:2px solid var(--gold)}
+.altrow .risk{font-size:11px;padding:2px 7px;border-radius:6px;white-space:nowrap}
+.altrow .risk.ok{background:rgba(123,192,138,.16);color:var(--good)}
+.altrow .risk.bad{background:rgba(214,90,78,.18);color:#F0A79E}
+.board{display:grid; grid-template-columns:repeat(8,1fr); aspect-ratio:1;
+  border-radius:10px; overflow:hidden; border:6px solid #22403A;
+  box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.cell{position:relative; background:var(--bone)}
+.cell.play{background:var(--sq); cursor:pointer}
+.cell .num{position:absolute; top:2px; left:4px; font-size:9.5px; font-weight:500;
+  color:rgba(228,218,194,.55); pointer-events:none; font-variant-numeric:tabular-nums}
+.cell.play.dest::after{content:""; position:absolute; left:50%; top:50%; width:26%; height:26%;
+  transform:translate(-50%,-50%); border-radius:50%; background:var(--gold); opacity:.85}
+.cell.sel{background:var(--sq-hi); box-shadow:inset 0 0 0 3px var(--gold)}
+.cell.path{box-shadow:inset 0 0 0 3px var(--gold)}
+.cell.path.lit{animation:pop .34s ease}
+.cell.victim{box-shadow:inset 0 0 0 3px var(--bad)}
+.cell.hang .cap{outline:2.5px dashed var(--bad); outline-offset:2px}
+.step{position:absolute; right:3px; bottom:3px; min-width:14px; height:14px; padding:0 3px;
+  border-radius:7px; background:var(--gold); color:#2A2003;
+  font-size:9.5px; font-weight:700; line-height:14px; text-align:center}
+@keyframes pop{0%{transform:scale(.86)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
+.cap{position:absolute; inset:11%; border-radius:50%; display:grid; place-items:center;
+  font-family:"Bai Jamjuree",sans-serif; font-weight:700; font-size:13px;
+  box-shadow:0 2px 4px rgba(0,0,0,.4)}
+.cap::before{content:""; position:absolute; inset:-8%; border-radius:50%; z-index:-1;
+  background:repeating-conic-gradient(from 0deg, var(--rim) 0 5deg, transparent 5deg 11deg)}
+.cap.us{background:radial-gradient(circle at 34% 28%,#F2F5F6 0%,var(--us) 46%,var(--us-dark) 100%);
+        --rim:var(--us-dark); color:#3C464A}
+.cap.them{background:radial-gradient(circle at 34% 28%,#F0A374 0%,var(--them) 48%,var(--them-dark) 100%);
+        --rim:var(--them-dark); color:#3A1607}
+
+.stats{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:10px 0 12px}
+.stat{background:var(--panel); border:1px solid var(--line); border-radius:10px;
+      padding:8px 4px; text-align:center}
+.stat b{display:block; font-family:"Bai Jamjuree",sans-serif; font-size:17px; font-weight:700;
+        font-variant-numeric:tabular-nums; line-height:1.25}
+.stat span{font-size:10.5px; color:var(--muted)}
+.stat.up b{color:var(--good)} .stat.down b{color:var(--bad)}
+
+.go{position:sticky;bottom:10px;z-index:6;box-shadow:0 8px 22px rgba(0,0,0,.5);width:100%; appearance:none; border:0; border-radius:12px; cursor:pointer;
+  background:var(--gold); color:#2A2003; font-family:"Bai Jamjuree","IBM Plex Sans Thai",sans-serif;
+  font-weight:600; font-size:16.5px; padding:14px; margin:0 0 14px}
+.go[disabled]{opacity:.55; cursor:default}
+.go:focus-visible{outline:2px solid var(--text); outline-offset:2px}
+.go small{display:block; font-family:"IBM Plex Sans Thai",sans-serif; font-size:12px; font-weight:500; opacity:.72; margin-top:1px}
+
+.result{background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:14px}
+.result.empty{color:var(--muted); font-size:13.5px; text-align:center; padding:20px 14px}
+.headline{font-family:"Bai Jamjuree",sans-serif; font-weight:700; font-size:30px;
+  margin:0 0 2px; color:var(--gold); font-variant-numeric:tabular-nums}
+.sub{font-size:13.5px; color:var(--muted); margin:0 0 11px}
+.sub b{color:var(--text); font-weight:600}
+.sub b.lose{color:var(--bad)} .sub b.win{color:var(--good)}
+.notes{margin:0 0 12px; padding:0; list-style:none; font-size:13.5px}
+.notes li{padding:5px 0 5px 20px; position:relative; border-top:1px solid var(--line)}
+.notes li:first-child{border-top:0}
+.notes li::before{content:""; position:absolute; left:5px; top:13px;
+  width:6px; height:6px; border-radius:50%; background:var(--muted)}
+.notes li.ok::before{background:var(--good)}
+.notes li.warn::before{background:var(--bad)}
+.plan{background:var(--panel2); border-radius:10px; padding:10px 12px; margin:0 0 12px; font-size:13px}
+.plan > span{color:var(--muted); font-size:12px; display:block; margin-bottom:3px}
+.plan .line{font-variant-numeric:tabular-nums; line-height:1.7; word-break:break-word}
+.plan .me{color:var(--text); font-weight:600}
+.plan .op{color:var(--them)}
+.plan .line.wait{color:var(--muted)}
+.applybtn{appearance:none; width:100%; border:1px solid var(--line2); background:var(--panel2);
+  color:var(--text); border-radius:10px; padding:11px; font:inherit; font-weight:600; cursor:pointer}
+.applybtn:focus-visible{outline:2px solid var(--gold)}
+.alts{margin:12px 0 0; padding:11px 0 0; border-top:1px solid var(--line)}
+.alts > span{font-size:12.5px; color:var(--muted)}
+.altrow{display:flex; justify-content:space-between; align-items:center; gap:10px; width:100%;
+  appearance:none; background:transparent; border:0; border-radius:8px; color:var(--text);
+  font:inherit; font-size:14px; padding:7px 6px; cursor:pointer; text-align:left}
+.altrow:hover,.altrow:focus-visible{background:var(--panel2); outline:none}
+.altrow .mv{font-variant-numeric:tabular-nums; font-weight:500}
+.altrow .sc{font-size:12.5px; color:var(--muted); white-space:nowrap}
+.banner{border-radius:10px; padding:9px 12px; font-size:13px; margin:0 0 11px}
+.banner.warn{background:rgba(214,90,78,.15); color:#F0A79E}
+.banner.gold{background:rgba(242,193,78,.13); color:var(--gold)}
+
+.brushes{display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin-top:8px}
+.brushes[hidden]{display:none}
+.brush{appearance:none; border:1px solid var(--line); background:var(--panel); border-radius:10px;
+  padding:9px 2px 7px; cursor:pointer; color:var(--muted); font:inherit; font-size:10.5px;
+  display:grid; justify-items:center; gap:5px}
+.brush[aria-pressed="true"]{border-color:var(--gold); color:var(--text); background:var(--panel2)}
+.chip{width:20px; height:20px; border-radius:50%; display:grid; place-items:center;
+  font-family:"Bai Jamjuree",sans-serif; font-weight:700; font-size:11px}
+.chip.us{background:linear-gradient(160deg,#F2F5F6,var(--us-dark)); color:#3C464A}
+.chip.them{background:linear-gradient(160deg,#F0A374,var(--them-dark)); color:#3A1607}
+.chip.none{border:1.5px solid var(--line2); color:var(--muted); font-size:13px}
+
+details{margin-top:12px; background:var(--panel); border:1px solid var(--line); border-radius:var(--r)}
+summary{padding:12px 14px; cursor:pointer; font-size:14px; font-weight:500; list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"＋"; float:right; color:var(--muted)}
+details[open] summary::after{content:"−"}
+.dbody{padding:2px 14px 14px}
+.row{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 0;
+     border-top:1px solid var(--line); font-size:13.5px}
+.row:first-child{border-top:0}
+.row small{display:block; color:var(--muted); font-size:11.5px; line-height:1.4}
+input[type=checkbox]{width:20px; height:20px; accent-color:var(--gold); flex:none}
+input[type=range]{accent-color:var(--gold)}
+.actions{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:12px}
+.actions button{appearance:none; border:1px solid var(--line); background:var(--panel);
+  color:var(--muted); border-radius:10px; padding:10px 4px; font:inherit; font-size:13px; cursor:pointer}
+.actions button:focus-visible{outline:2px solid var(--gold)}
+footer{color:var(--muted); font-size:11.5px; margin-top:18px; line-height:1.6}
+
+.lbl{display:block;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+.sparbox{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin:0 0 12px}
+.sparbox .seg{margin-bottom:10px}
+.sparrow{display:flex;gap:6px;align-items:stretch}
+.sparrow select{flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line2);
+  border-radius:10px;padding:10px;font:inherit;font-size:14px}
+.btn2{appearance:none;border:1px solid var(--line2);background:var(--panel2);color:var(--text);border-radius:10px;
+  padding:10px 12px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;min-height:44px}
+.btn2:focus-visible,.linkbtn:focus-visible{outline:2px solid var(--gold)}
+.btnrow{display:flex;gap:6px;margin-top:10px}.btnrow .btn2{flex:1}
+.wide{width:100%;margin-top:6px}
+.sparstat{font-size:12.5px;color:var(--muted);margin:8px 0 0}
+.coach{border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px;background:var(--panel2)}
+.coach small{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;margin-left:6px;white-space:nowrap}
+.tag.good{background:rgba(123,192,138,.16);color:var(--good)}
+.tag.warn{background:rgba(242,193,78,.14);color:var(--gold)}
+.tag.bad{background:rgba(214,90,78,.18);color:#F0A79E}
+.revlist{margin-top:6px}
+.revrow{display:grid;grid-template-columns:44px 64px minmax(0,1fr) auto;gap:6px;align-items:center;width:100%;
+  appearance:none;background:transparent;border:0;border-top:1px solid var(--line);color:var(--text);
+  font:inherit;font-size:13.5px;padding:9px 4px;cursor:pointer;text-align:left}
+.revrow[disabled]{cursor:default;opacity:.6}
+.revrow:hover:not([disabled]),.revrow:focus-visible{background:var(--panel2);outline:none}
+.revrow .no{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.revrow .mv{font-weight:600;font-variant-numeric:tabular-nums}
+.revrow .tag{margin-left:0}
+.revrow .alt{color:var(--muted);font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.linkbtn{appearance:none;background:none;border:0;color:var(--gold);font:inherit;font-size:13px;padding:0;cursor:pointer;text-decoration:underline}
+.viewbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(242,193,78,.13);
+  color:var(--gold);border-radius:10px;padding:8px 10px;font-size:12.5px;margin:0 0 8px}
+.viewbar[hidden]{display:none}
+.go[disabled]{opacity:.55;cursor:default}
+.evgraph{position:relative;margin:6px 0 10px;background:var(--panel2);border-radius:10px;padding:18px 8px 8px}
+.evgraph svg{display:block;width:100%;height:110px}
+.evl{position:absolute;left:12px;font-size:11.5px;color:var(--muted);pointer-events:none}
+.evl.top{top:3px}.evl.bot{top:112px}
+.evkey{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:6px}
+.evkey i{display:inline-block;width:9px;height:9px;margin-right:5px;vertical-align:-1px}
+.evkey .dot{border-radius:50%;background:#F2C14E}.evkey .sq{background:#E07A3F}
+.sec{font-size:13px;color:var(--gold);font-weight:600;margin:14px 0 6px}
+.turncard{display:block;width:100%;text-align:left;appearance:none;background:var(--panel2);border:1px solid var(--line);
+  border-radius:10px;color:var(--text);font:inherit;font-size:14px;padding:10px 12px;margin:0 0 6px;cursor:pointer}
+.turncard.on{border-color:var(--gold)}
+.turncard .no{display:block;font-weight:600;margin-bottom:4px;font-variant-numeric:tabular-nums}
+.turncard small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
+.turncard small.trap{color:#F0A79E;font-weight:500}.turncard small.trap.slow{color:var(--gold)}
+.turncard .tag{margin-left:0}
+.allmoves{margin-top:10px;background:transparent}
+.copyta{width:100%;min-height:120px;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:8px;
+  font:13px/1.5 "IBM Plex Sans Thai",sans-serif;padding:8px;margin-top:6px}
+.go[hidden]{display:none}
+.cell.play.dest.danger::after{background:var(--bad);opacity:.95}
+.clocks{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}
+.clocks[hidden]{display:none}
+.clk{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--muted);
+  display:flex;justify-content:space-between;align-items:baseline}
+.clk b{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+.clk.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.clk.low b{color:var(--bad)}
+.coach small.trap{color:#F0A79E;font-weight:500}
+.coach small.trap.slow{color:var(--gold)}
+.revrow.on{background:var(--panel2)}
+.revdetail{padding:2px 6px 10px 50px;font-size:13px}
+.revdetail small{display:block;color:var(--muted);margin-top:3px}
+.revdetail small.trap{color:#F0A79E;font-weight:500}
+.revdetail small.trap.slow{color:var(--gold)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<h1>หมากฮอส ตัวช่วยหาตาเดิน</h1>
+<p class="lede">วิเคราะห์ตำแหน่ง และทบทวนเกมหาจุดที่เกมพลิก</p>
+
+<div class="field">
+  <div class="seg" id="segMode">
+    <button data-v="play" aria-pressed="true">วิเคราะห์</button>
+    <button data-v="edit" aria-pressed="false">แก้กระดาน</button>
+  </div>
+</div>
+
+
+<div class="field">
+  <span>เราเล่นฝั่งไหน</span>
+  <div class="seg" id="segSide">
+    <button data-v="low" aria-pressed="true">ฝั่งเลขน้อย · เริ่มที่ 1–8</button>
+    <button data-v="high" aria-pressed="false">ฝั่งเลขมาก · เริ่มที่ 25–32</button>
+  </div>
+</div>
+<div class="field" id="turnField">
+  <span>ตอนนี้ตาใครเดิน</span>
+  <div class="seg" id="segTurn">
+    <button class="us" data-v="us" aria-pressed="true">ตาเรา</button>
+    <button class="them" data-v="them" aria-pressed="false">ตาคู่ต่อสู้</button>
+  </div>
+</div>
+
+<div class="boardtop">
+  <div id="repInfo">เริ่มเกมใหม่</div>
+  <button class="iconbtn" id="btnFlip">กลับด้านกระดาน</button>
+</div>
+<div class="viewbar" id="viewBar" hidden><span id="viewTxt"></span><button class="iconbtn" id="btnViewBack">กลับเกมปัจจุบัน</button></div>
+<div class="boardbox"><div class="board" id="board"></div><svg class="arrows" id="arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+<div class="brushes" id="brushes" hidden>
+  <button class="brush" data-v="1" aria-pressed="true"><i class="chip us"></i>หมากเรา</button>
+  <button class="brush" data-v="2" aria-pressed="false"><i class="chip us">ฮ</i>ฮอสเรา</button>
+  <button class="brush" data-v="-1" aria-pressed="false"><i class="chip them"></i>หมากเขา</button>
+  <button class="brush" data-v="-2" aria-pressed="false"><i class="chip them">ฮ</i>ฮอสเขา</button>
+  <button class="brush" data-v="0" aria-pressed="false"><i class="chip none">×</i>ลบ</button>
+</div>
+
+<div class="stats">
+  <div class="stat" id="stMat"><b>8 : 8</b><span>หมากเรา : ของเขา</span></div>
+  <div class="stat" id="stMob"><b>7 : 7</b><span>ทางเดินที่เหลือ</span></div>
+  <div class="stat" id="stEval"><b>—</b><span>ใครได้เปรียบ</span></div>
+</div>
+
+<div id="styleBox">
+<div class="styles" id="segStyle">
+  <button data-v="bal" aria-pressed="true">สมดุล</button>
+  <button data-v="safe" aria-pressed="false">ไม่เสียหมาก</button>
+  <button data-v="press" aria-pressed="false">กดดัน</button>
+</div>
+</div>
+<button class="go" id="btnGo">คิดตาเดินให้</button>
+
+<div class="result empty" id="result">
+  แตะหมากเพื่อเดิน หรือเปิด “แก้กระดาน” ด้านบนเพื่อวางหมากให้ตรงกับในเกม
+</div>
+
+<div class="actions">
+  <button id="btnNew">ตั้งต้นใหม่</button>
+  <button id="btnUndo">ย้อนกลับ</button>
+  <button id="btnClear">ล้างกระดาน</button>
+</div>
+<button class="btn2 wide" id="btnReview">ทบทวนเกมนี้ · หาจุดที่พลาด</button>
+
+<details>
+  <summary>ความแรงและกติกา</summary>
+  <div class="dbody">
+    <div class="row">
+      <label for="rLevel">ระดับความคิด<small id="lvLabel">แรง · ไม่เกิน 1.5 วินาที</small></label>
+      <input type="range" id="rLevel" min="0" max="3" step="1" value="2" style="width:110px">
+    </div>
+    <div class="row">
+      <label>จำเกมที่ผ่านมา ไม่เดินซ้ำทางที่เคยแพ้
+        <small id="bookInfo">จำตำแหน่งไว้ 0 แบบ</small></label>
+      <input type="checkbox" id="rLearn" checked>
+    </div>
+    <div class="row">
+      <label for="rVary">สลับแนวเล่นไม่ให้ถูกจับทาง
+        <small>เมื่อมีหลายตาที่ดีพอ ๆ กัน จะสุ่มเปลี่ยน ไม่เล่นซ้ำแบบเดิมทุกเกม</small></label>
+      <input type="checkbox" id="rVary" checked>
+    </div>
+    <div class="row">
+      <label for="rPonder">คิดล่วงหน้าตอนรอคู่ต่อสู้
+        <small>ระหว่างรอเขาเดิน ระบบจะคิดไว้ก่อน พอถึงตาเราจะตอบไวขึ้นมาก</small></label>
+      <input type="checkbox" id="rPonder" checked>
+    </div>
+    <div class="row">
+      <label>บันทึกผลเกมนี้ด้วยตัวเอง
+        <small>ใช้เมื่อจบเกมในแอปแล้ว เพื่อให้ระบบจำว่าแนวนี้ได้ผลหรือไม่</small></label>
+      <span style="display:flex;gap:5px">
+        <button class="iconbtn" id="btnWin">ชนะ</button>
+        <button class="iconbtn" id="btnLose">แพ้</button>
+        <button class="iconbtn" id="btnForget">ล้าง</button>
+      </span>
+    </div>
+    <div class="row">
+      <label for="rAuto">คิดให้อัตโนมัติเมื่อถึงตาเรา
+        <small>พอใส่ตาของคู่ต่อสู้เสร็จ ระบบจะเริ่มคิดทันที ไม่ต้องกดปุ่ม</small></label>
+      <input type="checkbox" id="rAuto" checked>
+    </div>
+    <div class="row">
+      <label for="rPush">บีบให้จบเกม ไม่ยอมเสมอ
+        <small>เมื่อเราได้เปรียบ ระบบจะเลี่ยงการเดินวนซ้ำ และหาทางแลกหมากเพื่อปิดเกม</small></label>
+      <input type="checkbox" id="rPush" checked>
+    </div>
+    <div class="row">
+      <label>ตารางท้ายเกม (ฮอสล้วน)
+        <small id="tbInfo">กำลังโหลด…</small></label>
+    </div>
+    <div class="row">
+      <label for="rMax">บังคับกินให้ได้มากที่สุด
+        <small>เปิดเมื่อเกมบังคับว่ามีหลายทางกินต้องเลือกทางที่กินเยอะสุด</small></label>
+      <input type="checkbox" id="rMax">
+    </div>
+    <div class="row">
+      <label for="rBack">หมากธรรมดากินถอยหลังได้
+        <small>หมากฮอสไทยปกติกินได้เฉพาะทางเดินหน้า</small></label>
+      <input type="checkbox" id="rBack">
+    </div>
+    <div class="row">
+      <label for="rLand">ฮอสกินแล้วต้องลงช่องถัดไปทันที
+        <small>กติกาไทย ฮอสหยุดที่ช่องหลังตัวที่กินเท่านั้น</small></label>
+      <input type="checkbox" id="rLand" checked>
+    </div>
+    <div class="row">
+      <label for="rRemove">ตัวที่ถูกกินหายจากกระดานทันที
+        <small>กติกาไทย ระหว่างกินต่อ ฮอสกินย้อนทางผ่านช่องที่เพิ่งว่างได้ ถ้าแอปที่เล่นไม่เป็นแบบนี้ให้ปิด</small></label>
+      <input type="checkbox" id="rRemove" checked>
+    </div>
+  </div>
+</details>
+
+<footer>
+  เลขช่องอ่านแบบเดียวกับในเกม แถวล่างสุด 1–4 ไล่ขึ้นไปจนแถวบนสุด 29–32<br>
+  หมากที่มีเส้นประแดงล้อมคือตัวที่กำลังจะโดนกินในตาถัดไป<br>
+  เกมที่เล่นค้างไว้ การตั้งค่า และความจำ จะเก็บไว้ในเบราว์เซอร์เครื่องนี้
+</footer>
+
+<script type="application/octet-stream" id="tbData">__TBDATA__</script>
+<script id="engineSrc">
+__ENGINE__</script>
+<script>
+__UI__</script>
+</body>
+</html>
