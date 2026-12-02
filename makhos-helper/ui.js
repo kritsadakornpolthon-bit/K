@@ -352,7 +352,8 @@ async function loadTB(){
 }
 function updateTBInfo(){const el=$("tbInfo");if(!el)return;
   el.textContent=TB_STATE==="loading"?"กำลังโหลด…":TB_STATE==="unsupported"?"เบราว์เซอร์นี้ใช้ไม่ได้":
-    (tbRulesOk()?"พร้อมใช้ · รู้ผลแน่นอนเมื่อเหลือฮอสรวมไม่เกิน 4 ตัว":"ปิดอยู่ เพราะกติกาไม่ตรงกับค่าตั้งต้น")}
+    (tbFull()?"พร้อมใช้ · รู้ผลแน่นอนเมื่อเหลือหมากรวมไม่เกิน 4 ตัว (ทั้งเบี้ยและฮอส)":
+     tbRulesOk()&&tbKings(1,1,0)>=0?"พร้อมใช้เฉพาะฮอสล้วน เพราะกติกาเบี้ยไม่ตรงกับค่าตั้งต้น":"ปิดอยู่ เพราะกติกาไม่ตรงกับค่าตั้งต้น")}
 
 /* ================= ANALYSIS ================= */
 function verdict(s){
@@ -417,6 +418,19 @@ function showPlan(line){
   box.innerHTML=line.map(x=>x.end?'<span class="me">อีกฝ่ายเดินต่อไม่ได้</span>'
       :'<span class="'+(x.side===US()?"me":"op")+'">'+moveText(x.mv)+'</span>')
     .join(' <span style="color:var(--muted)">›</span> ');
+  const t=comboNote(line);
+  if(t){const ul=$("result").querySelector("ul.notes");
+    if(ul&&!ul.querySelector(".combo")){const li=document.createElement("li");li.className="ok combo";li.textContent=t;ul.insertBefore(li,ul.firstChild)}}
+}
+/* อ่านแนวเกมหลังตาที่แนะนำ: ถ้าเป็นจังหวะล่อกิน (ยอมให้กินก่อนแล้วกินคืนมากกว่า) หรือได้กินฟรี บอกให้เห็นแผน */
+function comboNote(line){
+  const mv=pendingMove;if(!mv||pendingSide!==US()||!line.length||line[0].end||!line[0].mv)return "";
+  const a=line[0].mv,b=line[1]&&line[1].mv,c=line[2]&&line[2].mv,d=line[3]&&line[3].mv;
+  if(!mv.n&&a.n>0&&b&&b.n>a.n)return "จังหวะล่อกิน: เขาถูกบังคับกิน "+a.n+" ตัว แล้วเรากินคืน "+b.n+" ตัว";
+  if(mv.n&&a.n>0&&b&&b.n>0&&mv.n+b.n>a.n+(c&&c.n?c.n:0))return "แลกแล้วได้กำไร: เรากินรวม "+(mv.n+b.n)+" ตัว เขากินได้ "+(a.n+(c&&c.n?c.n:0))+" ตัว";
+  if(!mv.n&&!a.n&&b&&b.n>=2)return "วางกับดัก: ถ้าเขาเดิน "+moveText(a)+" เรากินได้ "+b.n+" ตัว";
+  if(!mv.n&&!a.n&&b&&!b.n&&c&&c.n>0&&d&&d.n>c.n)return "เตรียมจังหวะล่อกินในอีกสองตา: ได้คืน "+d.n+" ต่อ "+c.n;
+  return "";
 }
 function setPending(mv,side,live){
   pendingMove=mv;pendingSide=side;
@@ -681,9 +695,9 @@ function newDrill(){
   if(!TB_READY){flashResult("ตารางท้ายเกมยังไม่พร้อม หรือเบราว์เซอร์นี้ใช้ไม่ได้");return}
   if(!tbRulesOk()){flashResult("โจทย์ใช้ได้เมื่อกติกาตรงกับค่าตั้งต้นเท่านั้น (ฮอสบินได้ กินแล้วลงช่องถัดไป ไม่บังคับกินมากสุด)");return}
   const key=$("drillType").value,D=DRILLS[key];
-  const off=TB_OFF[D.a*5+D.b],nb=BIN[32][D.b],size=BIN[32][D.a]*nb;
+  const nb=BIN[32][D.b],size=BIN[32][D.a]*nb;
   for(let tries=0;tries<300000;tries++){
-    const i=Math.floor(Math.random()*size),v=TB[off+i];if(!v)continue;
+    const i=Math.floor(Math.random()*size),v=tbKings(D.a,D.b,i);if(!(v>0))continue;
     const d=v-1;if(!(d&1)||d<D.min||d>D.max)continue;
     const ws=unrank(Math.floor(i/nb),D.a),bs=unrank(i%nb,D.b);
     if(ws.some(s=>bs.includes(s)))continue;

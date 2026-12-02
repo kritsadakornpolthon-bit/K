@@ -92,6 +92,20 @@ const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) fails++
   await think("2 kings vs 1 king");
   const txt = await page.locator("#result").textContent();
   ok(/ชนะ/.test(txt), "endgame verdict mentions a win: " + txt.replace(/\s+/g, " ").slice(0, 110));
+  // 8b) ท้ายเกมที่มีเบี้ย: ตารางแบบเต็มต้องยืนยันผลได้ (เบี้ย 2 ต่อ เบี้ย 1)
+  await page.click('#segMode button[data-v="edit"]');
+  await page.click("#btnClear");
+  await put(1, 10); await put(1, 11); await put(-1, 27);
+  await page.click('#segMode button[data-v="play"]');
+  await page.click('#segTurn button[data-v="us"]');
+  await page.click("#btnGo");
+  await think("2 men vs 1 man");
+  const txt2 = (await page.locator("#result").textContent()).replace(/\s+/g, " ");
+  ok(/ตารางท้ายเกมยืนยันผล/.test(txt2), "men endgame answered from the full tablebase: " + txt2.slice(0, 90));
+  // 8c) ระดับความคิดสูงสุด (ขุนศึก) เลือกได้และจำค่าไว้
+  await page.evaluate(() => { const r = document.getElementById("rLevel"); r.value = "4"; r.dispatchEvent(new Event("input")); });
+  ok(/ขุนศึก/.test(await page.locator("#lvLabel").textContent()), "top thinking level selectable: " + (await page.locator("#lvLabel").textContent()));
+  await page.evaluate(() => { const r = document.getElementById("rLevel"); r.value = "2"; r.dispatchEvent(new Event("input")); });
   // 9) ตั้งต้นใหม่ + กลับด้านกระดาน + สลับฝั่ง
   await page.click("#btnNew");
   ok(await page.evaluate(() => isStartBoard() && moveNo === 0), "new game resets the board");

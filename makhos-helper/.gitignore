@@ -2,4 +2,7 @@ work/
 node_modules/
 *.log
 tb.bin
+tb2.bin
 tb_meta.json
+tools/tune/data/
+tools/tune/tmp*.js
