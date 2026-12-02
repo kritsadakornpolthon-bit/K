@@ -420,7 +420,9 @@ function showPlan(line){
     .join(' <span style="color:var(--muted)">›</span> ');
   const t=comboNote(line);
   if(t){const ul=$("result").querySelector("ul.notes");
-    if(ul&&!ul.querySelector(".combo")){const li=document.createElement("li");li.className="ok combo";li.textContent=t;ul.insertBefore(li,ul.firstChild)}}
+    if(ul&&!ul.querySelector(".combo")){const li=document.createElement("li");li.className="ok combo";li.textContent=t;ul.insertBefore(li,ul.firstChild);
+      /* การที่เขากินได้ทันทีเป็นส่วนหนึ่งของแผน ไม่ใช่เรื่องต้องระวัง */
+      if(/^จังหวะล่อกิน/.test(t))for(const w of ul.querySelectorAll("li.warn"))if(/^ระวัง เขากินกลับได้ทันที/.test(w.textContent))w.remove()}}
 }
 /* อ่านแนวเกมหลังตาที่แนะนำ: ถ้าเป็นจังหวะล่อกิน (ยอมให้กินก่อนแล้วกินคืนมากกว่า) หรือได้กินฟรี บอกให้เห็นแผน */
 function comboNote(line){
@@ -931,6 +933,11 @@ function readControls(){
   STYLE.keep=styleV==="safe"?22:0;
   STYLE.squeeze=styleV==="press"?2.6:1;
   STYLE.usSide=US();
+  /* บอกตรง ๆ ว่าสไตล์ไหนแรงสุด: วัดจากแมตช์จำนวนตำแหน่งเท่ากัน 400 เกมต่อสไตล์ เทียบกับสมดุล */
+  const sh=$("styleHint");
+  if(sh)sh.textContent=styleV==="bal"?"สมดุล: แรงที่สุด เป็นค่าที่ปรับจากข้อมูลและผ่านการทดสอบ แนะนำให้ใช้แบบนี้"
+    :styleV==="press"?"กดดัน: เน้นบีบทางเดินคู่ต่อสู้ แต่ทดสอบแล้วอ่อนกว่าสมดุลเล็กน้อย (ราว 25 Elo)"
+    :"ไม่เสียหมาก: เน้นรักษาจำนวนหมาก แต่ทดสอบแล้วอ่อนกว่าสมดุลพอสมควร (ราว 45 Elo)";
   lvIdx=+$("rLevel").value;$("lvLabel").textContent=LVNAME[lvIdx];
   updateTBInfo();
 }

@@ -11,6 +11,7 @@
      --opta/--optb   JSON ของ opt ที่ส่งให้ searchStart (เช่น '{"margin":26}')
      --varya/--varyb N  สุ่มเลือกในกลุ่มตาที่ near และคะแนนห่างตาดีสุดไม่เกิน N (จำลอง "สลับแนวเล่น"; ใช้คู่กับ margin)
      --varyplies K   สุ่มเฉพาะ K ตาแรกของเกม (นับจากตำแหน่งเปิด)
+     --stylea/--styleb JSON  สไตล์การเล่นของหน้าเว็บ เช่น '{"squeeze":2.6}' (กดดัน) หรือ '{"keep":22}' (ไม่เสียหมาก)
      --pgn F         บันทึกตาเดินทุกเกมลงไฟล์ (JSON lines)  */
 const { Worker, isMainThread, parentPort, workerData } = require("worker_threads");
 const path = require("path"), fs = require("fs");
@@ -36,6 +37,9 @@ function playGame(A, B, REF, op, aSide, lim, limB, optA, optB, maxPlies) {
   /* aSide = ฝั่งที่ A เล่น (1 หรือ -1) คืนผลจากมุม A: 1 ชนะ, 0 เสมอ, -1 แพ้ */
   let board = Int8Array.from(op.board), side = op.side;
   A.ttNuke(); B.ttNuke();
+  /* สไตล์การเล่นของหน้าเว็บ (สมดุล/ไม่เสียหมาก/กดดัน): usSide = ฝั่งที่เอนจินนั้นเล่น */
+  if (A.STYLE) Object.assign(A.STYLE, { keep: 0, squeeze: 1 }, VARY.styleA || {}, { usSide: aSide });
+  if (B.STYLE) Object.assign(B.STYLE, { keep: 0, squeeze: 1 }, VARY.styleB || {}, { usSide: -aSide });
   const keysA = [], keysB = [], seen = new Map(), moves = [];
   let noProg = 0, nodesA = 0, nodesB = 0, depA = 0, depB = 0, nA = 0, nB = 0;
   for (let ply = 0; ply < maxPlies; ply++) {
@@ -71,7 +75,7 @@ function playGame(A, B, REF, op, aSide, lim, limB, optA, optB, maxPlies) {
 const VARY = { a: 0, b: 0, plies: 1e9, rnd: Math.random };
 if (!isMainThread) {
   const w = workerData;
-  VARY.a = w.varyA || 0; VARY.b = w.varyB || 0; VARY.plies = w.varyPlies || 1e9; VARY.rnd = require("./load.js").rng(w.seed || 1);
+  VARY.a = w.varyA || 0; VARY.b = w.varyB || 0; VARY.plies = w.varyPlies || 1e9; VARY.styleA = w.styleA; VARY.styleB = w.styleB; VARY.rnd = require("./load.js").rng(w.seed || 1);
   const A = load(w.a, w.tba, "A"), B = load(w.b, w.tbb, "B");
   const REF = loadEngine(path.join(__dirname, "baseline", "engine-v4.js"), { tb: DEF_TB, name: "ref" });
   parentPort.on("message", job => {
@@ -93,7 +97,8 @@ if (!isMainThread) {
   for (let i = 0; i < games; i++) jobs.push({ id: i, fen: ops[(offset + (i >> 1)) % ops.length], aSide: i % 2 === 0 ? 1 : -1 });
   const wd = { a: path.resolve(o.a), b: path.resolve(o.b), tba: tbFor(o.a, o.tba), tbb: tbFor(o.b, o.tbb), lim, limB,
     optA: o.opta ? JSON.parse(o.opta) : undefined, optB: o.optb ? JSON.parse(o.optb) : undefined, maxPlies: +(o.maxplies || 300),
-    varyA: +(o.varya || 0), varyB: +(o.varyb || 0), varyPlies: +(o.varyplies || 0), seed: +(o.seed || 1) };
+    varyA: +(o.varya || 0), varyB: +(o.varyb || 0), varyPlies: +(o.varyplies || 0), seed: +(o.seed || 1),
+    styleA: o.stylea ? JSON.parse(o.stylea) : undefined, styleB: o.styleb ? JSON.parse(o.styleb) : undefined };
   let next = 0, done = 0, W = 0, D = 0, L = 0, nodesA = 0, nodesB = 0, depA = 0, depB = 0, nA = 0, nB = 0, illegal = 0;
   const why = {}, t0 = Date.now(), pairs = new Map(), log = o.pgn ? fs.createWriteStream(o.pgn) : null;
   const quiet = !!o.quiet;

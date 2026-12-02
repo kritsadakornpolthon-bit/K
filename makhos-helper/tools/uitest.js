@@ -20,6 +20,10 @@ const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) fails++
   await page.waitForFunction(() => /พร้อมใช้|ใช้ไม่ได้|ปิดอยู่/.test(document.getElementById("tbInfo").textContent), null, { timeout: 15000 });
   ok(/พร้อมใช้/.test(await page.locator("#tbInfo").textContent()), "tablebase loaded: " + (await page.locator("#tbInfo").textContent()));
   ok(await page.evaluate(() => !ENG.local), "engine runs in a Web Worker");
+  ok(/สมดุล: แรงที่สุด/.test(await page.locator("#styleHint").textContent()), "style hint explains which style is strongest");
+  await page.click('#segStyle button[data-v="press"]');
+  ok(/กดดัน/.test(await page.locator("#styleHint").textContent()), "style hint follows the selected style");
+  await page.click('#segStyle button[data-v="bal"]');
 
   const think = async (label) => {
     const t0 = Date.now();
