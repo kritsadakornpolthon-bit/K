@@ -4,9 +4,9 @@ let usIsLow=true, turnIsUs=true, mode="play", brush=1, flip=false;
 let sel=null, destMap=new Map(), shown=null, history=[], gameKeys=[], moveNo=0;
 let BOOK={}, ourKeys=[], learnOn=true, varyOn=true, ponderOn=true, autoThink=true;
 let styleV="bal";
-const LEVELS=[250,700,1500,3000];
+const LEVELS=[250,700,1500,3000,6000];
 const LVNAME=["ไวมาก · ไม่เกิน 0.25 วินาที","เร็ว · ไม่เกิน 0.7 วินาที",
-              "แรง · ไม่เกิน 1.5 วินาที","สูงสุด · ไม่เกิน 3 วินาที"];
+              "แรง · ไม่เกิน 1.5 วินาที","สูงสุด · ไม่เกิน 3 วินาที","ขุนศึก · ไม่เกิน 6 วินาที"];
 let lvIdx=2;
 let ENG=null, job=null, reqId=0, planId=0, pendingMove=null, pendingSide=1;
 /* โหมดซ้อม */
@@ -146,7 +146,7 @@ function updateStats(){
   setStat("stMat",a+" : "+b2,a-b2);
   const mu=mobility(board,US()),mt=mobility(board,THEM());
   setStat("stMob",mu+" : "+mt,mu-mt);
-  const e=evaluate(board)*US();
+  const e=evaluate(board,toMove())*US();
   setStat("stEval",e>90?"เรา":e<-90?"เขา":"สูสี",e>90?1:e<-90?-1:0);
   if(viewing)return;
   const k=curKey(),n=gameKeys.filter(x=>x===k).length;
@@ -276,22 +276,31 @@ function recordResult(r){
   if(r!==0)for(const k of ourKeys){const e=BOOK[k]||(BOOK[k]=[0,0]);r>0?e[0]++:e[1]++}
   ourKeys=[];saveBook();saveGame();
 }
+/* ปรับลำดับด้วยความจำและการสลับแนว "เฉพาะในกลุ่มตาที่พิสูจน์แล้วว่าดีใกล้เคียงตาดีสุด" เท่านั้น
+   ตาที่อยู่นอกกลุ่มนี้ไม่มีวันถูกดันขึ้นมาแทน (ของเดิมหักคะแนนตาดีสุดได้ถึง 90 จนไปหยิบตาที่แย่กว่าเกือบหนึ่งตัวมาเล่น)
+   การสุ่มสลับแนวทำเฉพาะช่วงเปิดเกม: ทดสอบแล้วว่าสุ่มทั้งเกมเสียความแรงมาก ส่วนเปิดเกมต่างกันก็พาไปเกมที่ต่างกันอยู่แล้ว */
+const NEAR_SPAN=10,VARY_SPAN=6,VARY_PLIES=10;
+function wantVary(){return varyOn&&moveNo<VARY_PLIES}
+function wantLearn(){return learnOn&&mode==="play"&&Object.keys(BOOK).length>0}
 function bookAdjust(scored,side){
   if(side!==US())return scored;
   const top=scored[0].sc;
   if(Math.abs(top)>MATE/2)return scored;
-  /* สุ่มหรือดันด้วยความจำได้เฉพาะตาที่พิสูจน์แล้วว่าดีใกล้เคียงตาที่ดีที่สุด กันไม่ให้หยิบตาพลาดมาเล่น */
-  for(const it of scored){
-    const near=(it===scored[0])||it.near;
-    if(learnOn&&mode==="play"){
-      const k=String(hashOf(applyMove(board,it.mv,side),-side));
-      const e=BOOK[k];
-      if(e){let bon=Math.max(-90,Math.min(90,(e[0]-e[1])*30));if(bon>0&&!near)bon=0;it.sc+=bon}
+  const near=[],rest=[];
+  for(const it of scored)((it===scored[0]||it.near)?near:rest).push(it);
+  if(near.length<2)return scored;
+  const vary=wantVary(),learn=wantLearn();
+  for(const it of near){
+    let key=it.sc;
+    if(learn){
+      const e=BOOK[String(hashOf(applyMove(board,it.mv,side),-side))];
+      if(e)key+=Math.max(-90,Math.min(90,(e[0]-e[1])*30));          // แนวที่เคยแพ้ถอยไปท้ายกลุ่ม แนวที่เคยชนะขึ้นหน้า
     }
-    if(varyOn&&near&&it.sc>top-26)it.sc+=Math.floor(Math.random()*14);
+    if(vary&&it.sc>=top-VARY_SPAN)key+=Math.random()*VARY_SPAN;      // ตาที่คะแนนแทบเท่ากัน สุ่มสลับ ไม่เปิดเกมซ้ำแบบเดิมทุกครั้ง
+    it.key=key;
   }
-  scored.sort((a,b)=>b.sc-a.sc);
-  return scored;
+  near.sort((a,b)=>b.key-a.key);
+  return near.concat(rest);
 }
 
 /* ================= ENGINE (คิดใน Web Worker หน้าจอไม่ค้าง) ================= */
@@ -382,7 +391,7 @@ function runAnalysis(){
   const id=++reqId;
   const msg={cmd:"analyse",id,board:Array.from(board),side,ms:LEVELS[lvIdx],
              hist:gameKeys.slice(),slice:ENG.local?50:120,
-             margin:(side===US()&&(varyOn||(learnOn&&mode==="play")))?26:0};
+             margin:(side===US()&&(wantVary()||wantLearn()))?NEAR_SPAN:0};
   job={id,kind:"think",side,msg};
   $("btnGo").textContent="กำลังคิด…";
   send(msg);
@@ -763,7 +772,7 @@ function nextDeep(){
   if(i===undefined){R.phase="done";R.done=true;R.deepId=0;renderReview();return}
   R.deep[i]={pending:true};R.deepId=++reqId;R.deepAt=i;
   const p=R.plies[i];
-  send({cmd:"judge",id:R.deepId,board:p.board,side:p.side,mv:p.mv,ms:R.deepMs,hist:[]});
+  send({cmd:"judge",tag:"review",id:R.deepId,board:p.board,side:p.side,mv:p.mv,ms:R.deepMs,hist:[]});
 }
 function onDeep(m){
   const R=review;if(!R||m.id!==R.deepId)return;
@@ -920,7 +929,7 @@ function setSeg(id,v){if(!$(id))return;[...$(id).querySelectorAll("button")].for
 function loadSettings(){
   const s=lsGet("makhos_set_v2");
   if(s){
-    if(s.lv>=0&&s.lv<=3)$("rLevel").value=String(s.lv);
+    if(s.lv>=0&&s.lv<LEVELS.length)$("rLevel").value=String(s.lv);
     if(typeof s.low==="boolean")usIsLow=s.low;
     if(s.style==="bal"||s.style==="safe"||s.style==="press")styleV=s.style;
     mode="play";
