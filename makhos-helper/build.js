@@ -16,6 +16,7 @@ const engine = fs.readFileSync(f("engine.js"), "utf8"), ui = fs.readFileSync(f("
 for (const [name, src] of [["engine.js", engine], ["ui.js", ui]])
   if (/<\/script/i.test(src)) throw new Error(name + " มีข้อความ </script ซึ่งจะทำให้หน้าเว็บพัง");
 const html = fs.readFileSync(f("shell.html"), "utf8")
+  .replace("__ICON__", () => fs.readFileSync(f("apple-touch-icon.png")).toString("base64"))
   .replace("__TBDATA__", () => b64).replace("__ENGINE__", () => engine).replace("__UI__", () => ui);
 if (check) {
   const cur = fs.existsSync(f("makhos-helper.html")) ? fs.readFileSync(f("makhos-helper.html"), "utf8") : "";

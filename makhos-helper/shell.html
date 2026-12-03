@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1917">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="หมากฮอส">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="data:image/png;base64,__ICON__">
 <title>หมากฮอส — ตัวช่วยหาตาเดิน</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,6 +29,7 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
 body{
   background:radial-gradient(120% 70% at 50% -10%, #1A302B 0%, var(--bg) 62%) fixed, var(--bg);
   color:var(--text);
@@ -238,6 +246,29 @@ footer{color:var(--muted); font-size:11.5px; margin-top:18px; line-height:1.6}
 .revdetail small.trap{color:#F0A79E;font-weight:500}
 .revdetail small.trap.slow{color:var(--gold)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* มือถือแนวนอน: กระดานตรึงอยู่ซ้ายเต็มความสูงจอ แผงควบคุมและคำแนะนำอยู่ขวา เลื่อนเฉพาะฝั่งขวา
+   ใช้สลับกับแอปเกมที่เป็นแนวนอนได้โดยไม่ต้องหมุนเครื่อง */
+@media (orientation:landscape) and (max-height:560px){
+  body{--bs:min(calc(100vh - 16px), 52vw); max-width:none; margin:0;
+    padding:8px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
+            calc(var(--bs) + 24px + env(safe-area-inset-left))}
+  @supports (height:100dvh){body{--bs:min(calc(100dvh - 16px), 52vw)}}
+  .boardbox{position:fixed; top:8px; left:calc(10px + env(safe-area-inset-left)); width:var(--bs); z-index:5}
+  /* จอเตี้ย: เรียงใหม่ให้ของที่ใช้ระหว่างเล่น (ตาใคร ปุ่มคิด/เดินตาม คำแนะนำ) อยู่บนสุด ส่วนตั้งค่าที่นาน ๆ ใช้ทีลงไปข้างล่าง */
+  body{display:flex; flex-direction:column}
+  body > *{order:20}
+  #turnField{order:1} .boardtop{order:2} #viewBar{order:3} #brushes{order:4} #btnGo{order:5} #result{order:6}
+  .stats{order:7} #styleBox{order:8} .actions{order:9} #btnReview{order:10; margin-bottom:14px}
+  h1{order:11} #modeField{order:12} #sideField{order:13}
+  h1{font-size:17px; margin:0 0 6px}
+  .lede{display:none}
+  #turnField > span{display:none}
+  .field{margin-bottom:8px}
+  .boardtop{margin:6px 0}
+  .stats{margin:8px 0 10px}
+  .go{bottom:calc(6px + env(safe-area-inset-bottom)); padding:11px; font-size:15.5px}
+  .headline{font-size:26px}
+}
 </style>
 </head>
 <body>
@@ -245,7 +276,7 @@ footer{color:var(--muted); font-size:11.5px; margin-top:18px; line-height:1.6}
 <h1>หมากฮอส ตัวช่วยหาตาเดิน</h1>
 <p class="lede">วิเคราะห์ตำแหน่ง และทบทวนเกมหาจุดที่เกมพลิก</p>
 
-<div class="field">
+<div class="field" id="modeField">
   <div class="seg" id="segMode">
     <button data-v="play" aria-pressed="true">วิเคราะห์</button>
     <button data-v="edit" aria-pressed="false">แก้กระดาน</button>
@@ -253,7 +284,7 @@ footer{color:var(--muted); font-size:11.5px; margin-top:18px; line-height:1.6}
 </div>
 
 
-<div class="field">
+<div class="field" id="sideField">
   <span>เราเล่นฝั่งไหน</span>
   <div class="seg" id="segSide">
     <button data-v="low" aria-pressed="true">ฝั่งเลขน้อย · เริ่มที่ 1–8</button>
@@ -380,7 +411,8 @@ footer{color:var(--muted); font-size:11.5px; margin-top:18px; line-height:1.6}
 <footer>
   เลขช่องอ่านแบบเดียวกับในเกม แถวล่างสุด 1–4 ไล่ขึ้นไปจนแถวบนสุด 29–32<br>
   หมากที่มีเส้นประแดงล้อมคือตัวที่กำลังจะโดนกินในตาถัดไป<br>
-  เกมที่เล่นค้างไว้ การตั้งค่า และความจำ จะเก็บไว้ในเบราว์เซอร์เครื่องนี้
+  เกมที่เล่นค้างไว้ การตั้งค่า และความจำ จะเก็บไว้ในเบราว์เซอร์เครื่องนี้<br>
+  ใช้บน iPhone: เปิดลิงก์ใน Safari › ปุ่มแชร์ › “เพิ่มไปยังหน้าจอโฮม” · หมุนเครื่องแนวนอนได้ กระดานจะอยู่ซ้าย คำแนะนำอยู่ขวา
 </footer>
 
 <script type="application/octet-stream" id="tbData">__TBDATA__</script>
