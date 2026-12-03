@@ -1047,6 +1047,21 @@ $("btnForget").onclick=()=>{BOOK={};ourKeys=[];saveBook();flash("ล้างค
 function flash(t){const el=$("bookInfo");if(!el)return;
   el.textContent=t;setTimeout(()=>updateBookInfo(),1800)}
 
+/* iPhone บางครั้งแสดงหน้าในสเกลย่อ (เช่น เปิดจากไอคอนหน้าจอโฮมผ่านหน้าคั่นของผู้ให้บริการลิงก์ หรือหลังหมุนเครื่อง)
+   ทุกอย่างจึงเล็กและไม่เข้าโหมดแนวนอน: ถ้าหน้ากว้างกว่าจอจริง ให้ตั้ง viewport ใหม่เพื่อบังคับสเกล 1 */
+let vpFixes=0;
+function fixViewport(){
+  const m=document.querySelector('meta[name="viewport"]');if(!m||!window.screen||!screen.width||vpFixes>=4)return;
+  const land=window.innerWidth>window.innerHeight;
+  const dev=land?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height);
+  if(window.innerWidth>dev*1.12){vpFixes++;const c=m.getAttribute("content");
+    m.setAttribute("content","width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover");
+    setTimeout(()=>m.setAttribute("content",c),400)}
+}
+window.addEventListener("orientationchange",()=>setTimeout(fixViewport,350));
+window.addEventListener("pageshow",()=>setTimeout(fixViewport,60));
+window.addEventListener("resize",()=>setTimeout(fixViewport,350));
+
 /* ================= START ================= */
 loadSettings();
 flip=!usIsLow;

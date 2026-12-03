@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0E1917">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -248,7 +248,7 @@ footer{color:var(--muted); font-size:11.5px; margin-top:18px; line-height:1.6}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* มือถือแนวนอน: กระดานตรึงอยู่ซ้ายเต็มความสูงจอ แผงควบคุมและคำแนะนำอยู่ขวา เลื่อนเฉพาะฝั่งขวา
    ใช้สลับกับแอปเกมที่เป็นแนวนอนได้โดยไม่ต้องหมุนเครื่อง */
-@media (orientation:landscape) and (max-height:560px){
+@media (orientation:landscape) and (max-height:560px), (orientation:landscape) and (max-device-width:500px){
   body{--bs:min(calc(100vh - 16px), 52vw); max-width:none; margin:0;
     padding:8px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
             calc(var(--bs) + 24px + env(safe-area-inset-left))}
