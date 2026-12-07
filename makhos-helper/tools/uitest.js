@@ -110,6 +110,28 @@ const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) fails++
   await page.evaluate(() => { const r = document.getElementById("rLevel"); r.value = "4"; r.dispatchEvent(new Event("input")); });
   ok(/ขุนศึก/.test(await page.locator("#lvLabel").textContent()), "top thinking level selectable: " + (await page.locator("#lvLabel").textContent()));
   await page.evaluate(() => { const r = document.getElementById("rLevel"); r.value = "2"; r.dispatchEvent(new Event("input")); });
+  // 8d) ทางเลือกอื่นต้องแสดงคะแนนจริง: ตาที่เสียหมากเมื่อคิดลึก ต้องไม่ถูกเรียกว่าปลอดภัย/ได้เปรียบ
+  const setPos = async (f, us) => page.evaluate(([f, us]) => { board = new Int8Array(33); for (let i = 0; i < 32; i++) board[i + 1] = ({ ".": 0, w: 1, W: 2, b: -1, B: -2 })[f[i]];
+    turnIsUs = us; history = []; gameKeys = []; moveNo = 20; clearAnalysis(); syncTurn(); render(); }, [f, us]);
+  await setPos("..w..ww..w....w.b..w...b.bb.b..b", true);
+  await page.click("#btnGo");
+  await think("position with losing alternatives");
+  await page.waitForFunction(() => { const r = [...document.querySelectorAll("#result .altrow .sc")]; return r.length > 0 && r.every(x => !/กำลังตรวจ/.test(x.textContent)); }, null, { timeout: 15000 });
+  const altTxt = await page.evaluate(() => [...document.querySelectorAll("#result .altrow")].map(r => r.innerText.replace(/\s+/g, " ")));
+  const bad = altTxt.filter(t => /^(15-18|6-9)\b/.test(t));
+  ok(bad.length > 0 && bad.every(t => /เสียเปรียบ|แย่กว่าตาแรก/.test(t) && !/ปลอดภัย/.test(t)), "losing alternatives are no longer labelled safe: " + altTxt.join(" | "));
+  // 8e) บันทึกกับดัก: บอกว่าตาตอบไหนของเขาทำให้เสียหมาก
+  await setPos("w..wwwww....wb....b.....bb..b.bb", true);
+  await page.click("#btnGo");
+  await think("position with traps");
+  await page.waitForSelector("#result .trapnote", { timeout: 20000 });
+  ok(true, "trap note shown: " + (await page.locator("#result .trapnote").textContent()));
+  // 8f) เสมอแน่นอนจากตาราง ต้องเรียกว่าเสมอ ไม่ใช่ได้เปรียบ และไม่ทิ้งฮอส
+  await setPos("......B........B.....W..........", true);
+  await page.click("#btnGo");
+  await think("certain draw while behind");
+  const dsub = (await page.locator("#result .sub").first().textContent()).trim();
+  ok(/เสมอ/.test(dsub) && !/ได้เปรียบ|เสียเปรียบ/.test(dsub), "table draw is called a draw: " + dsub);
   // 9) ตั้งต้นใหม่ + กลับด้านกระดาน + สลับฝั่ง
   await page.click("#btnNew");
   ok(await page.evaluate(() => isStartBoard() && moveNo === 0), "new game resets the board");

@@ -1,4 +1,4 @@
-/* ===== Makhos engine v6 : ใช้ได้ทั้งในหน้าเว็บและใน Web Worker ===== */
+/* ===== Makhos engine v7 : ใช้ได้ทั้งในหน้าเว็บและใน Web Worker ===== */
 /* geometry */
 const SQ_RC=new Array(33), RC_SQ=new Int8Array(64);
 for(let n=1;n<=32;n++){const row=(n-1)>>2,idx=(n-1)%4;
@@ -28,11 +28,16 @@ for(let s=1;s<=32;s++){const r=ROWOF[s],c=COLOF[s];let m1=0,m2=0;
   CONE[0][s]=m1;CONE[1][s]=m2;}
 
 /* ---- Zobrist แบบค่าคงที่ (ความจำข้ามเกมใช้ได้หลังเปิดหน้าใหม่) ---- */
+/* คีย์ต่ำ (ZLO) คงค่าเดิมทุกตัว เพราะความจำข้ามเกมและเกมที่บันทึกไว้อ้างด้วยคีย์ต่ำ
+   คีย์สูง (ZHI) มาจากตัวสุ่มอีกตัวที่ไม่เกี่ยวกัน: ของเดิมดึงจากสายเดียวกันสลับกัน คีย์สูงจึงเป็นฟังก์ชันเชิงเส้นของคีย์ต่ำ
+   ทั้งคีย์มีข้อมูลจริงแค่ 32 บิต ตารางความจำจึงรับผลของตำแหน่งอื่นมาใช้ผิด ๆ ได้บ่อย */
 let ZS=0x2545F491;
 function rnd32(){ZS^=ZS<<13;ZS^=ZS>>>17;ZS^=ZS<<5;return ZS|0}
+let ZT=0x9E3779B9;
+function rndHi(){ZT=(ZT+0x6D2B79F5)|0;let t=Math.imul(ZT^(ZT>>>15),1|ZT);t=(t+Math.imul(t^(t>>>7),61|t))^t;return(t^(t>>>14))|0}
 const ZLO=new Int32Array(4*33), ZHI=new Int32Array(4*33);
-for(let i=0;i<4*33;i++){ZLO[i]=rnd32();ZHI[i]=rnd32();}
-const ZSL=rnd32(),ZSH=rnd32();
+for(let i=0;i<4*33;i++){ZLO[i]=rnd32();rnd32();ZHI[i]=rndHi();}
+const ZSL=rnd32(),ZSH=(rnd32(),rndHi());
 let hLo=0,hHi=0;
 function xorP(p,s){const i=(p>0?p-1:1-p)*33+s;hLo^=ZLO[i];hHi^=ZHI[i]}
 function setHash(b,side){hLo=0;hHi=0;
@@ -116,10 +121,10 @@ function mobility(b,side){let n=0;
   return n}
 
 /* ---- ตัวสร้างตาเดินแบบเร็ว ไม่จองหน่วยความจำ (ใช้ในการค้นหา) ---- */
-const MAXPLY=128, MAXM=128;
+const MAXPLY=128, MAXM=512;
 const M_SRC=new Int8Array(MAXPLY*MAXM), M_DST=new Int8Array(MAXPLY*MAXM),
       M_N=new Int8Array(MAXPLY*MAXM), M_CAP=new Int32Array(MAXPLY*MAXM), M_SC=new Int32Array(MAXPLY*MAXM);
-let gBase=0,gCnt=0,gSrc=0,gSide=0,gKing=false,gD0=0,gD1=0,G_CAP=false;
+let gBase=0,gCnt=0,gSrc=0,gSide=0,gKing=false,gD0=0,gD1=0,G_CAP=false,gBest=0;
 function capF(b,sq,mask,n){
   let ext=false;
   const rem=RULES.removeImmediately,blk=rem?0:mask;
@@ -149,6 +154,8 @@ function capF(b,sq,mask,n){
     }
   }
   if(!ext&&n>0){
+    /* บังคับกินมากสุด: คัดระหว่างสร้างเลย (ถ้ารอคัดตอนท้าย รายการที่ล้นบัฟเฟอร์อาจเป็นตัวที่กินมากสุดพอดี) */
+    if(RULES.maxCaptureForced){if(n<gBest)return;if(n>gBest){gBest=n;gCnt=0}}
     const end=gBase+gCnt;
     for(let i=gBase;i<end;i++)if(M_CAP[i]===mask&&M_DST[i]===sq&&M_SRC[i]===gSrc)return;
     if(gCnt>=MAXM)return;
@@ -156,7 +163,7 @@ function capF(b,sq,mask,n){
   }
 }
 function genF(b,side,ply){
-  gBase=ply*MAXM;gCnt=0;gSide=side;
+  gBase=ply*MAXM;gCnt=0;gSide=side;gBest=0;
   const back=RULES.menCaptureBackward,fly=RULES.flyingKing;
   const own=side===1?OW:OB;
   let m=own;
@@ -327,7 +334,7 @@ function materialSign(b){let m=0;
 const TT_BITS=20,TT_SIZE=1<<TT_BITS,TT_MASK=(TT_SIZE-1)&~1;
 let TT=null,GEN=1;
 function ttInit(){if(TT)return;TT=new Int32Array(TT_SIZE*4);GEN=1}
-function ttNuke(){if(!TT)return;TT.fill(0);GEN=1}
+function ttNuke(){if(!TT)return;TT.fill(0);GEN=1;HIST.fill(0);KILL.fill(0)}
 /* หาช่องของตำแหน่ง (lo,hi) คืนตำแหน่งในตาราง หรือ -1 */
 function ttFind(lo,hi){const t=(lo&TT_MASK)<<2;
   if(TT[t]===hi&&TT[t+3]===lo&&TT[t+2]!==0)return t;
@@ -366,7 +373,10 @@ function tbProbeOcc(b,side){
   const mine=side===1?OW:OB,his=side===1?OB:OW;
   const a=popc(mine),c=popc(his);
   if(a===0||c===0||a+c>4)return -1;
-  if(TB2_USE&&a+c<=TB2_N){
+  let full=TB2_USE;
+  if(!full&&TB2!==null){full=true;let m=mine|his;      // กติกาเบี้ยต่างจากค่าตั้งต้น: ใช้ได้เฉพาะตำแหน่งฮอสล้วน
+    while(m!==0){const low=m&-m,s=32-Math.clz32(low);m^=low;if(b[s]===1||b[s]===-1){full=false;break}}}
+  if(full&&a+c<=TB2_N){
     let wm=0,wk=0,bm=0,bk=0,rm=0,rk=0,qm=0,qk=0,m=mine;
     if(side===1){
       while(m!==0){const low=m&-m,s=32-Math.clz32(low);m^=low;if(b[s]===1)rm+=BIN[s-1][++wm];else rk+=BIN[s-1][++wk]}
@@ -409,6 +419,9 @@ function isRepeat(lo,ply,rev){
   for(let i=ply-4,lim=ply-rev;i>=lim&&i>=0;i-=2)if(PATH[i]===lo)return true;
   return false;
 }
+/* คะแนนนิ่งย่อส่วนสำหรับตำแหน่งที่ตารางบอกว่าเสมอ (มุมฝ่ายเดิน) */
+function shade(b,side){const e=side*evalOcc(b,side);return e>480?60:e<-480?-60:e>>3}
+let TBD_ROOT=false;
 function search(b,side,depth,alpha,beta,ply,noProg,ext){
   if((++NODES&2047)===0&&(Date.now()>DEADLINE||NODES>=NODELIM)){ABORT=true;return 0}
   if(ply>SELDEPTH)SELDEPTH=ply;
@@ -416,9 +429,18 @@ function search(b,side,depth,alpha,beta,ply,noProg,ext){
   if(isRepeat(lo,ply,noProg))return drawScore(b,side);
   if(noProg>=RULES.noProgressPlies)return drawScore(b,side);
   PATH[ply]=lo;
+  let tbd=false;
   if(TB_LIVE&&popc(OW|OB)<=4){const t=tbProbeOcc(b,side);
     /* ผลจากตารางนับเป็นระยะถึงจบเกมจริง (รวมระยะจากราก) จึงเลือกทางชนะที่สั้นที่สุด และยื้อทางแพ้ให้นานที่สุด */
-    if(t>=0){if(t===0)return drawScore(b,side);const d=t-1;return(d&1)?MATE-ply-d:-(MATE-ply-d);}}
+    if(t>0){const d=t-1;return(d&1)?MATE-ply-d:-(MATE-ply-d)}
+    if(t===0){
+      /* เสมอแน่นอน: ถ้าให้ทุกตาที่เสมอได้คะแนนเท่ากัน เครื่องจะเลือกมั่วและทิ้งหมากทั้งที่เก็บไว้ได้ (หมดโอกาสที่เขาจะพลาด)
+         จึงให้คะแนนเป็น "คะแนนนิ่งย่อส่วน" (ไม่เกิน ±60) แทน: ยังรู้ว่าเสมอ แต่เลือกทางที่ถือหมากมากกว่า
+         รากอยู่ในตารางอยู่แล้ว: ค้นต่อตามปกติด้วยคะแนนย่อส่วน ; รากใหญ่กว่านั้น: ตอบทันทีถ้าตำแหน่งนิ่ง (ไม่เปลืองโหนด) */
+      tbd=true;
+      if(!TBD_ROOT&&!hasCap(b,side)){const thr=hasCap(b,-side);
+        if(!thr||depth<=0)return shade(b,side)-(thr?20:0)}
+    }}
   if(ply>=MAXPLY-3)return side*evalOcc(b,side);
   let ttm=-1,te=ttFind(lo,hi);
   if(te>=0){const m=TT[te+2];ttm=m&4095;
@@ -430,10 +452,10 @@ function search(b,side,depth,alpha,beta,ply,noProg,ext){
   if(!inCap){
     if(depth<=0){
       /* ขอบการค้นหา: ประเมินได้เลยถ้าไม่มีหมากเราค้างให้เขากิน (หรือขยายครบโควตาแล้ว) */
-      if(ext>=TUNE.threatExt||!hasCap(b,-side))return side*evalOcc(b,side);
+      if(ext>=TUNE.threatExt||!hasCap(b,-side))return (tbd?shade(b,side):side*evalOcc(b,side));
       /* หมากเราค้างอยู่: ถ้าคะแนนนิ่งไม่ถึง alpha อยู่แล้วก็จบ; ไม่งั้นลอง "ปล่อยให้เขากิน" ดูก่อน
          ถ้าปล่อยแล้วยังไม่ต่ำกว่า beta (เช่นกินแล้วเรากินคืน) ไม่ต้องเสียโหนดไล่ตาหนีทุกตา */
-      const sev=side*evalOcc(b,side);
+      const sev=(tbd?shade(b,side):side*evalOcc(b,side));
       if(sev<=alpha)return sev;
       hLo^=ZSL;hHi^=ZSH;
       const v0=-search(b,-side,0,-beta,1-beta,ply+1,noProg,ext+1);
@@ -444,11 +466,11 @@ function search(b,side,depth,alpha,beta,ply,noProg,ext){
     }
     /* ตำแหน่งนิ่ง (ไม่มีฝ่ายไหนกินได้) ใกล้ขอบ: คะแนนนิ่งห่างจากหน้าต่างมาก ไม่ต้องค้นต่อ */
     else if(depth<=RFP_D&&cut&&!hasCap(b,-side)){
-      const sev=side*evalOcc(b,side),m1=RFP_B+RFP_M*depth,m2=RAZ_B+RAZ_M*depth;
+      const sev=(tbd?shade(b,side):side*evalOcc(b,side)),m1=RFP_B+RFP_M*depth,m2=RAZ_B+RAZ_M*depth;
       if(sev-m1>=beta)return sev-m1;
       if(depth<=RAZ_D&&sev+m2<=alpha)return sev+m2;
     }
-  }else if(depth<-10)return side*evalOcc(b,side);
+  }else if(depth<-10)return (tbd?shade(b,side):side*evalOcc(b,side));
   if(n===1&&depth>0&&ply<70)depth++;
   /* ProbCut: ค้นตื้นลง PC_R ชั้นด้วยหน้าต่างที่เลื่อนออกไป PC_M ถ้ายังหลุดหน้าต่าง ค้นเต็มก็แทบจะหลุดเหมือนกัน
      (ไม่ใช้ null move เพราะหมากฮอสมีตาบังคับ/ซุกซวางบ่อย) ผลพลอยได้: ได้ตาแนะนำลงตารางไว้เรียงตา */
@@ -516,6 +538,10 @@ function rootMoves(b,side){
 }
 /* opt: ponder, maxDepth, exact (ทุกตาคิดเต็มหน้าต่าง), margin (พิสูจน์ตาที่ดีใกล้เคียงตาดีสุด),
         maxNodes (จำกัดจำนวนตำแหน่ง), only (คิดเฉพาะตาที่ระบุ ใช้ตอนตรวจตาที่เดินจริง) */
+/* ตำแหน่งที่เกิดในเกมมาแล้วสองครั้ง: ถ้าเกิดอีกครั้งคือครบสาม = เสมอ
+   (ของเดิมนับเสมอตั้งแต่ซ้ำครั้งแรก จึงทิ้งทางชนะที่ต้องเดินผ่านตำแหน่งเดิม และมองตาเดินวนในตำแหน่งแพ้ว่าได้เปรียบ) */
+function twiceSeen(hist){const one=new Set(),two=new Set();
+  for(const k of hist||[]){if(one.has(k))two.add(k);else one.add(k)}return two}
 function searchStart(b,side,ms,hist,opt){
   ttInit();opt=opt||{};
   let root=rootMoves(b,side);const now=Date.now(),legal=root.length;
@@ -524,11 +550,11 @@ function searchStart(b,side,ms,hist,opt){
   const st={root,side,ms,t0:now,hardEnd:now+ms,d:1,i:0,alpha:-INF,res:[],
     depth:0,seldepth:0,nodes:0,stable:0,prevBest:null,done:false,
     forced:legal===1,work:Int8Array.from(b),order:root.slice(),
-    scored:root.map(r=>({mv:r.mv,sc:0,r})),rootset:new Set(hist||[]),
+    scored:root.map(r=>({mv:r.mv,sc:0,r})),rootset:twiceSeen(hist),
     ponder:!!opt.ponder,maxDepth:opt.maxDepth||64,exact:!!opt.exact,
     margin:opt.margin>0?opt.margin:0,maxNodes:opt.maxNodes>0?opt.maxNodes:Infinity,
     only:!!(opt.only&&opt.only.length),fresh:true,lastSc:0,aLo:-INF,aHi:INF,aD:0,shaky:false,
-    phase:0,ni:0,nc:0,mainEnd:0,mainNodes:0,nearEnd:0,nearNodes:0,sliceEnd:0};
+    phase:0,ni:0,nc:0,mainEnd:0,mainNodes:0,nearEnd:0,nearNodes:0,sliceEnd:0,xt:false,tbd:false};
   /* มี margin: กันเวลา 15% ท้ายสุดไว้ตรวจตาทางเลือก */
   const keep=(st.margin>0&&!st.ponder&&root.length>1)?0.85:1;
   st.mainEnd=now+ms*keep;st.mainNodes=st.maxNodes*keep;
@@ -536,6 +562,8 @@ function searchStart(b,side,ms,hist,opt){
   for(let i=0;i<HIST.length;i++)HIST[i]>>=1;
   KILL.fill(0);NODES=0;
   if(!root.length)st.done=true;
+  /* รากเป็นตำแหน่งเสมอจากตาราง: ค้นไม่ต้องลึกมาก แค่พอเลือกทางเสมอที่ถือหมากไว้ได้ */
+  if(tbProbe(b,side)===0){st.tbd=true;if(st.maxDepth>14)st.maxDepth=14}
   return st;
 }
 /* หมดเวลากลางรอบ: ถ้ารอบที่ค้างอยู่เจอตาที่ดีกว่าตาเดิมแล้ว ให้ใช้ตานั้น */
@@ -551,9 +579,10 @@ function searchSlice(st,sliceMs){
   const side=st.side,work=st.work;
   st.sliceEnd=Date.now()+sliceMs;
   DEADLINE=Math.min(st.phase?st.hardEnd:st.mainEnd,st.sliceEnd);
-  ABORT=false;ROOTSET=st.rootset;TB2_USE=!!TB2&&tb2RulesOk();TB_LIVE=(!!TB||TB2_USE)&&tbRulesOk();
+  ABORT=false;ROOTSET=st.rootset;TB2_USE=!!TB2&&tb2RulesOk();TB_LIVE=(!!TB||!!TB2)&&tbRulesOk();
   NODES=st.nodes;NODELIM=st.mainNodes;
   setHash(work,side);setOcc(work);PATH[0]=hLo;
+  TBD_ROOT=st.tbd;
   if(st.phase===1){nearPass(st);return st}
   for(;;){
     const d=st.d;
@@ -591,11 +620,18 @@ function searchSlice(st,sliceMs){
     }
     if(ABORT){
       st.nodes=NODES;
-      if(Date.now()>=st.mainEnd||NODES>=st.mainNodes){
+      const now=Date.now(),late=now-st.sliceEnd;
+      /* เลยเวลาช่วงนี้ไปมากผิดปกติ = หน้าเว็บถูกระบบพักไว้ (เช่น สลับแอป) ไม่ใช่เวลาคิดจริง เลื่อนเส้นตายออกแล้วคิดต่อ */
+      if(late>1500&&st.maxNodes===Infinity){st.t0+=late;st.mainEnd+=late;st.hardEnd+=late;break}
+      if(now>=st.mainEnd||NODES>=st.mainNodes){
         const b0=st.scored[0];
+        const drop=!st.ponder&&st.res.length>0&&st.res[0].r===b0.r&&b0.sc-st.res[0].sc>=60;
+        /* ตาดีสุดเพิ่งคะแนนร่วงและยังไม่เจอตาแทน: เอาเวลาที่กันไว้มาคิดต่อให้จบ ดีกว่าตอบตาเดิมด้วยคะแนนเก่า */
+        if(drop&&!st.xt&&st.mainEnd<st.hardEnd&&NODES<st.maxNodes&&now<st.hardEnd){st.xt=true;st.mainEnd=st.hardEnd;st.mainNodes=st.maxNodes;break}
         if(!st.ponder)finishPartial(st);
         st.done=true;
-        if(st.scored[0]===b0&&nearStart(st)){nearPass(st);return st}
+        if(st.scored[0]===b0&&drop)b0.sc=st.res[0].sc;
+        else if(st.scored[0]===b0&&nearStart(st)){nearPass(st);return st}
       }
       break;
     }
@@ -615,8 +651,8 @@ function searchSlice(st,sliceMs){
     else if(!st.ponder){
       if(el>st.mainEnd-st.t0)st.done=true;
       else if(st.forced&&!st.only&&(d>=10||el>st.ms*TUNE.forcedFrac))st.done=true;     // ตาบังคับ ไม่ต้องคิดนาน
-      else if(el>Math.max(40,st.ms*0.12)&&d>=8&&st.stable>=TUNE.stableNeed&&gap>=TUNE.gapNeed)st.done=true;
-      else if(el>st.ms*(st.shaky?TUNE.shakyFrac:TUNE.stopFrac))st.done=true;
+      else if(!st.only&&el>Math.max(40,st.ms*0.12)&&d>=8&&st.stable>=TUNE.stableNeed&&gap>=TUNE.gapNeed)st.done=true;
+      else if(!st.only&&el>st.ms*(st.shaky?TUNE.shakyFrac:TUNE.stopFrac))st.done=true;
     }
     if(st.done&&nearStart(st)){st.nodes=NODES;nearPass(st);return st}
     if(st.done||Date.now()>=DEADLINE)break;
@@ -724,7 +760,8 @@ function engineHost(post){
   function drop(f){for(let i=tasks.length-1;i>=0;i--)if(f(tasks[i]))tasks.splice(i,1)}
   function sliceCur(){
     const c=cur,st=c.st,before=st.depth;
-    searchSlice(st,c.slice);
+    try{searchSlice(st,c.slice)}
+    catch(e){cur=null;post({type:"done",id:c.id,moves:[],depth:0,seldepth:0,nodes:0,ms:0,forced:false,error:true});return}
     if(cur!==c)return;
     if(st.depth!==before&&!st.done&&st.scored.length)
       post({type:"progress",id:c.id,depth:st.depth,best:pack(st.scored[0]),nodes:st.nodes,ms:Date.now()-st.t0});
@@ -750,7 +787,8 @@ function engineHost(post){
         const r=yield* analyseG(Int8Array.from(it.board),it.side,R.ms,[],null,R.slice);
         post({type:"evalItem",id:R.id,i,sc:r.moves.length?r.moves[0].sc:-MATE,best:r.moves.length?pack(r.moves[0]):null});
       }else{
-        const j=yield* judgeMoveG(Int8Array.from(it.board),it.side,it.mv,R.ms,[],R.slice);
+        let j=null;
+        try{j=yield* judgeMoveG(Int8Array.from(it.board),it.side,it.mv,R.ms,[],R.slice)}catch(e){j=null}
         post({type:"reviewItem",id:R.id,i,res:j});
       }
       yield 0;
@@ -764,28 +802,51 @@ function engineHost(post){
       if(m.what==="review"||m.what==="all")drop(t=>t.kind==="review"||t.tag==="review");
       if(m.what==="all")tasks.length=0;
       return}
-    if(m.cmd==="tb"){tbSet(m.data);post({type:"tb",ok:!!TB||!!TB2});return}
-    if(m.cmd==="reply"){cur=null;drop(t=>t.kind==="reply"||t.kind==="plan");
+    if(m.cmd==="tb"){const ok=tbSet(m.data);post({type:"tb",ok});return}
+    if(m.cmd==="reply"){cur=null;drop(t=>t.kind==="reply"||t.kind==="plan"||t.kind==="alts"||t.kind==="traps");
       const L=m.level||{};
       tasks.unshift({kind:"reply",id:m.id,
         g:analyseG(Int8Array.from(m.board),m.side,L.ms||800,m.hist,{maxDepth:L.maxDepth,exact:!!L.temp},slice),
         fin:r=>{const pick=r.moves.length?pickByLevel(r.moves,L.temp):null;
-          post({type:"reply",id:m.id,mv:pick?pack(pick):null,sc:pick?pick.sc:0,depth:r.depth})}});
+          post({type:"reply",id:m.id,mv:pick?pack(pick):null,sc:pick?pick.sc:0,depth:r.depth})},
+        fail:()=>post({type:"reply",id:m.id,mv:null,sc:0,depth:0})});
       kick();return}
     if(m.cmd==="judge"){const tag=m.tag||"";drop(t=>t.kind==="judge"&&t.tag===tag);
       tasks.push({kind:"judge",id:m.id,tag,
         g:judgeMoveG(Int8Array.from(m.board),m.side,m.mv,m.ms||250,m.hist,slice),
         fin:j=>post({type:"judge",id:m.id,res:j}),fail:()=>post({type:"judge",id:m.id,res:null})});
       kick();return}
-    if(m.cmd==="review"){cur=null;drop(t=>t.kind==="review"||t.tag==="review"||t.kind==="plan");
+    if(m.cmd==="review"){cur=null;drop(t=>t.kind==="review"||t.tag==="review"||t.kind==="plan"||t.kind==="alts"||t.kind==="traps");
       const R={id:m.id,items:m.items||[],ms:m.ms||220,kind:m.kind==="eval"?"eval":"judge",slice};
       tasks.push({kind:"review",id:m.id,g:reviewG(R),fin:()=>post({type:"reviewDone",id:m.id}),
         fail:()=>post({type:"reviewDone",id:m.id})});
       kick();return}
     if(m.cmd==="analyse"){
-      if(!m.ponder)drop(t=>t.kind==="plan");
+      if(!m.ponder)drop(t=>t.kind==="plan"||t.kind==="alts"||t.kind==="traps");
       const st=searchStart(Int8Array.from(m.board),m.side,m.ms,m.hist,{ponder:!!m.ponder,margin:m.margin||0});
       cur={st,id:m.id,slice:m.slice||120};
+      kick();return}
+    /* คะแนนจริงของตาทางเลือก (การค้นหาหลักรู้แค่ว่า "ไม่ดีกว่าตาแรก"): ค้นทีละตาให้ลึกเท่าตาหลัก แล้วส่งกลับทีละตา */
+    if(m.cmd==="alts"){drop(t=>t.kind==="alts");
+      const g=(function*(){for(let i=0;i<(m.moves||[]).length;i++){
+        const r=yield* analyseG(Int8Array.from(m.board),m.side,m.per||300,m.hist,{only:[m.moves[i]],maxDepth:m.depth||64},slice);
+        if(r.moves.length)post({type:"alt",id:m.id,i,sc:r.moves[0].sc,depth:r.depth});yield 0}})();
+      tasks.push({kind:"alts",id:m.id,g,fin:()=>post({type:"altsDone",id:m.id}),fail:()=>post({type:"altsDone",id:m.id})});
+      kick();return}
+    /* กับดักในตาที่แนะนำ: หลังเราเดิน mv ไล่ทุกตาตอบของเขา ค้นให้ลึกเกือบเท่าตาหลัก แล้วรายงานตาตอบที่ทำให้เราได้กำไรเกือบหนึ่งตัวขึ้นไป
+       hid = หลังเขาตอบ เรายังไม่มีตากินทันที (ต้องมีจังหวะนำ เช่น ล่อกิน) จึงเป็นกับดักที่มองตื้น ๆ ไม่เห็น
+       เป็นข้อมูลประกอบเท่านั้น: ลองให้เอนจินเลือกตาตามกับดักแล้ว แข่งวัดผลไม่ดีกว่าการเดินตาที่ดีที่สุดตรง ๆ */
+    if(m.cmd==="traps"){drop(t=>t.kind==="traps");
+      const after=applyMove(Int8Array.from(m.board),m.mv,m.side),foe=-m.side,reps=rootMoves(after,foe);
+      const g=(function*(){const items=[];
+        if(reps.length>1)for(const r of reps){
+          const b2=applyMove(after,r.mv,foe);
+          const rr=yield* analyseG(b2,m.side,m.per||200,[],{maxDepth:Math.max(2,(m.depth||8)-2)},slice);
+          if(rr.moves.length){const gain=rr.moves[0].sc-m.sc;
+            if(gain>=90)items.push({path:r.mv.path,caps:r.mv.caps,n:r.mv.n,gain:Math.min(gain,2000),hid:genCaptures(b2,m.side).length===0})}
+          yield 0}
+        return{n:reps.length,items}})();
+      tasks.push({kind:"traps",id:m.id,g,fin:v=>post({type:"traps",id:m.id,n:v.n,items:v.items}),fail:()=>{}});
       kick();return}
     if(m.cmd==="plan"){drop(t=>t.kind==="plan");
       tasks.push({kind:"plan",id:m.id,g:buildPlanG(Int8Array.from(m.board),m.side,m.steps||4,m.per||100,slice),

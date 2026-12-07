@@ -87,7 +87,7 @@ for (let N = 2; N <= MAXN; N++) {
   console.log("N", N, "solved: draws", unresolved.length, "of", nvalid, "longest", mx, "plies", ((Date.now() - t0) / 1000).toFixed(0) + "s");
 }
 const V = new Uint8Array(total); let capped = 0;
-for (let i = 0; i < total; i++) { const dd = DIST[i]; if (dd < 0) continue; if (dd > 253) { capped++; V[i] = 254 + (dd & 1); } else V[i] = dd + 1; }   // เกิน 253: เก็บแค่ว่าชนะ/แพ้ (254 = แพ้, 255 = ชนะ)
+for (let i = 0; i < total; i++) { const dd = DIST[i]; if (dd < 0) continue; if (dd > 252) { capped++; V[i] = (dd & 1) ? 254 : 255; } else V[i] = dd + 1; }   // เกินเพดาน: เก็บแค่ว่าชนะ/แพ้ ให้คู่คี่ตรงกับการถอด (254 = ชนะ d=253, 255 = แพ้ d=254)
 if (capped) console.log("distances capped:", capped);
 for (const S of SIGS) { let w = 0, l = 0, dr = 0, mx = 0;
   for (let i = 0; i < S.size; i++) { if (!VALID[S.off + i]) continue; const v = V[S.off + i]; if (!v) dr++; else if ((v - 1) & 1) { w++; if (v - 1 > mx) mx = v - 1; } else l++; }

@@ -326,6 +326,10 @@ function send(m){if(!ENG)ENG=makeEngine();ENG.send(m)}
 function sendConfig(){send({cmd:"config",rules:Object.assign({},RULES),style:Object.assign({},STYLE)})}
 function onEngine(m){
   if(m.type==="plan"){if(m.id===planId)showPlan(m.line);return}
+  if(m.type==="traps"){if(m.id===trapId)showTraps(m);return}
+  if(m.type==="alt"){if(altCtx&&m.id===altCtx.id&&altCtx.map)paintAlt(altCtx.map[m.i],m.sc);return}
+  if(m.type==="altsDone"){if(altCtx&&m.id===altCtx.id&&altCtx.map)for(const i of altCtx.map){          // ตรวจไม่ทัน: บอกเท่าที่รู้จริง
+      const t=$("result").querySelector('.altrow[data-alt="'+i+'"] .sc');if(t&&/กำลังตรวจ/.test(t.textContent))t.textContent="ไม่ดีกว่าตาแรก"}return}
   if(m.type==="tb")return;
   if(m.type==="reply"){onReply(m);return}
   if(m.type==="judge"){if(review&&m.id===review.deepId)onDeep(m);else onJudge(m);return}
@@ -357,11 +361,13 @@ function updateTBInfo(){const el=$("tbInfo");if(!el)return;
 
 /* ================= ANALYSIS ================= */
 function verdict(s){
+  /* เสมอจากการเดินซ้ำถูกรายงานเป็น ±contempt: ต้องไม่ไปตกในช่วง "ได้เปรียบ/เสียเปรียบ" */
+  const band=Math.max(100,RULES.contempt);
   if(s>MATE/2)return["ชนะแน่ ถ้าเดินตามนี้","win"];
   if(s<-MATE/2)return["ตำแหน่งนี้แพ้ ถ้าเขาเล่นถูก","lose"];
   if(s>300)return["เราได้เปรียบมาก","win"];
-  if(s>100)return["เราได้เปรียบ","win"];
-  if(s>-100)return["สูสี",""];
+  if(s>band)return["เราได้เปรียบ","win"];
+  if(s>=-band)return["สูสี",""];
   if(s>-300)return["เราเสียเปรียบ","lose"];
   return["เราเสียเปรียบมาก","lose"];
 }
@@ -402,7 +408,8 @@ function finish(m,side){
   let scored=m.moves.map(x=>({mv:{path:x.path,caps:x.caps,n:x.n},sc:x.sc,near:!!x.near}));
   if(scored.length>1)scored=bookAdjust(scored,side);
   showFinal({moves:scored,depth:m.depth,seldepth:m.seldepth,forced:m.forced,nodes:m.nodes},side);
-  if(scored.length){setPending(scored[0].mv,side,false);requestPlan(scored[0].mv,side)}
+  if(scored.length){setPending(scored[0].mv,side,false);requestPlan(scored[0].mv,side);requestAlts(scored,side,m.depth);
+    requestTraps(scored[0].mv,side,scored[0].sc,m.depth)}
   else syncTurn();
 }
 function requestPlan(mv,side){
@@ -454,6 +461,46 @@ function showLive(m,side){
   setPending(mv,side,true);
   shown=mv;sel=null;destMap=new Map();render(false);
 }
+/* แถวทางเลือก: sc = คะแนนจริงจากมุมฝ่ายที่เดิน หรือ null ถ้ายังรู้แค่ว่าไม่ดีกว่าตาแรก */
+let altCtx=null, altId=0;
+function paintAlt(i,sc){
+  const row=$("result").querySelector('.altrow[data-alt="'+i+'"]');if(!row||!altCtx)return;
+  const risk=row.querySelector(".risk"),txt=row.querySelector(".sc"),lost=+row.dataset.lost;
+  if(sc===null){risk.className="risk "+(lost?"bad":"");risk.textContent=lost?"เสีย "+lost:"";
+    txt.textContent="ไม่ดีกว่าตาแรก · กำลังตรวจ…";return}
+  const clip=x=>Math.max(-1500,Math.min(1500,x)),drop=clip(altCtx.top)-clip(sc);
+  const ours=altCtx.side===US()?sc:-sc,W=MATE/2;
+  const worse=Math.abs(sc)>W||Math.abs(altCtx.top)>W?(sc<-W&&altCtx.top>=-W)||(altCtx.top>W&&sc<=W):drop>=60;
+  /* ป้ายซ้าย: โดนกินทันทีกี่ตัว / ถ้าไม่โดนกินทันทีแต่คิดลึกแล้วแย่กว่าชัดเจน ก็ไม่เรียกว่าปลอดภัย */
+  risk.className="risk "+(lost||worse?"bad":"ok");
+  risk.textContent=lost?"เสีย "+lost:worse?"เสียเปรียบ":"ปลอดภัย";
+  txt.textContent=verdict(ours)[0]+(Math.abs(sc)>W?"":drop>=30?" · แย่กว่าตาแรก "+(drop/100).toFixed(1)+" ตัว":" · พอ ๆ กับตาแรก");
+}
+function requestAlts(scored,side,depth){
+  const need=[];scored.slice(1,5).forEach((x,i)=>{if(!x.near)need.push(i)});
+  if(!need.length||!altCtx)return;
+  altId=++reqId;altCtx.id=altId;altCtx.map=need;
+  send({cmd:"alts",id:altId,board:Array.from(board),side,hist:gameKeys.slice(),depth,
+        per:Math.min(700,Math.max(150,Math.round(LEVELS[lvIdx]/4))),moves:need.map(i=>altCtx.rows[i])});
+}
+/* กับดักในตาที่แนะนำ: เอนจินไล่ทุกตาตอบของเขาหลังเราเดิน แล้วบอกว่าตาไหนทำให้เขาเสียหมาก (เป็นข้อมูลให้เห็นแผน ไม่ได้เปลี่ยนตาที่แนะนำ) */
+let trapId=0;
+function requestTraps(mv,side,sc,depth){
+  if(side!==US()||Math.abs(sc)>MATE/2||depth<6)return;
+  trapId=++reqId;
+  send({cmd:"traps",id:trapId,board:Array.from(board),side,mv:pk(mv),sc,depth,
+        per:Math.min(450,Math.max(120,Math.round(LEVELS[lvIdx]/5)))});
+}
+function showTraps(m){
+  const ul=$("result").querySelector("ul.notes");
+  if(!ul||!m.items||!m.items.length||ul.querySelector(".trapnote"))return;
+  const hid=m.items.filter(x=>x.hid),pickL=(hid.length?hid:m.items).slice().sort((a,b)=>b.gain-a.gain).slice(0,3);
+  const gain=Math.min(...pickL.map(x=>x.gain));
+  const li=document.createElement("li");li.className="ok trapnote";
+  li.textContent=(hid.length?"กับดักซ่อน: ":"ถ้าเขาพลาด: ")+"ถ้าเขาเดิน "+pickL.map(moveText).join(" หรือ ")+
+    " เราได้กำไรราว "+(gain>=1500?"หลายตัว":(gain/100).toFixed(1)+" ตัว")+"ขึ้นไป (เขาพลาดได้ "+m.items.length+" จาก "+m.n+" ทาง)";
+  ul.appendChild(li);
+}
 function fmtNodes(n){return n>=1e6?(n/1e6).toFixed(1)+" ล้าน":n>=1e3?Math.round(n/1e3)+" พัน":String(n)}
 function showFinal(res,side){
   const r=$("result");
@@ -467,7 +514,7 @@ function showFinal(res,side){
   }
   const best=res.moves[0],mv=best.mv;
   const ours=side===US()?best.sc:-best.sc;
-  const[txt,cls]=verdict(ours);
+  let[txt,cls]=verdict(ours);
   const after=applyMove(board,mv,side);
   const foe=-side;
   const backBite=genCaptures(after,foe).reduce((m,x)=>Math.max(m,x.n),0);
@@ -482,6 +529,7 @@ function showFinal(res,side){
     r.insertAdjacentHTML("beforeend",'<div class="banner warn">ตานี้จะทำให้ตำแหน่งซ้ำอีกครั้ง เดินซ้ำครบ 3 ครั้งเกมจะเสมอ</div>');
 
   const tbNow=TB_READY?tbProbe(after,foe):-1;
+  if(tbNow===0){txt="เสมอ";cls=""}                    // ตารางยืนยันว่าเสมอ: ไม่เรียกว่าได้เปรียบหรือเสียเปรียบ
   const depthTxt=(res.forced?"ตาบังคับ ไม่มีทางเลือกอื่น · ":"")+
     (tbNow>=0?"ตารางท้ายเกมยืนยันผล":
     "คิดล่วงหน้า "+res.depth+" ตา ลึกสุด "+(res.seldepth||res.depth)+
@@ -526,17 +574,19 @@ function showFinal(res,side){
   if(res.moves.length>1){
     const box=document.createElement("div");box.className="alts";
     box.innerHTML="<span>ทางเลือกอื่น</span>";
-    res.moves.slice(1,5).forEach(m=>{
-      const o=side===US()?m.sc:-m.sc;
+    /* คะแนนของตาอื่นจากการค้นหาหลักเป็นแค่ขอบบน ("ไม่ดีกว่าตาแรก") จึงยังไม่ตัดสินว่าดีหรือปลอดภัย
+       จนกว่าเอนจินจะค้นตานั้นจริง ๆ (คำสั่ง alts) แล้วค่อยเติมผลทีละแถว ; ตาที่พิสูจน์แล้วว่าดีใกล้เคียง (near) มีคะแนนจริงอยู่แล้ว */
+    const alts=res.moves.slice(1,5);
+    alts.forEach((m,i)=>{
       const lost=genCaptures(applyMove(board,m.mv,side),-side).reduce((a,x)=>Math.max(a,x.n),0);
-      const btn=document.createElement("button");btn.className="altrow";
-      btn.innerHTML='<span class="mv">'+moveText(m.mv)+'</span>'+
-        '<span class="risk '+(lost?"bad":"ok")+'">'+(lost?"เสีย "+lost:"ปลอดภัย")+'</span>'+
-        '<span class="sc">'+verdict(o)[0]+'</span>';
+      const btn=document.createElement("button");btn.className="altrow";btn.dataset.alt=i;btn.dataset.lost=lost;
+      btn.innerHTML='<span class="mv">'+moveText(m.mv)+'</span><span class="risk"></span><span class="sc"></span>';
       btn.onclick=()=>{shown=m.mv;render()};
       box.appendChild(btn);
     });
     r.appendChild(box);
+    altCtx={top:best.sc,side,rows:alts.map(m=>pk(m.mv))};
+    alts.forEach((m,i)=>paintAlt(i,m.near?m.sc:null));
   }
   shown=mv;sel=null;destMap=new Map();render();
 }
