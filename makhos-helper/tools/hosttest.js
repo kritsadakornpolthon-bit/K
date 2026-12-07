@@ -19,7 +19,7 @@ const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) fails++
   let d = await waitFor(m => m.type === "done" && m.id === 1, 3000);
   ok(!!d && d.moves.length === 7 && d.depth >= 6, "analyse → done (" + (d ? "depth " + d.depth + ", " + d.at + "ms" : "none") + ")");
   ok(out.some(m => m.type === "progress" && m.id === 1), "analyse → progress messages");
-  ok(!!d && d.at <= 480, "analyse respects its time limit (" + (d && d.at) + "ms ≤ 480)");
+  ok(!!d && d.at <= 560, "analyse respects its time limit (" + (d && d.at) + "ms; budget 400, at most +30% after a score drop)");
   // 2) plan มาเร็ว (ใช้ตาที่คิดไว้แล้ว)
   let t = Date.now(); const after = Array.from(E.applyMove(Int8Array.from(b), d.moves[0], 1));
   host({ cmd: "plan", id: 7, board: after, side: -1, steps: 4, per: 150 });
@@ -67,6 +67,30 @@ const ok = (c, t) => { console.log((c ? "ok   " : "FAIL ") + t); if (!c) fails++
   host({ cmd: "analyse", id: 60, board: empty, side: -1, ms: 200, hist: [] });
   d = await waitFor(m => m.type === "done" && m.id === 60, 2000);
   ok(!!d && d.moves.length === 0, "no legal move → done with empty list");
+  // 8) คะแนนจริงของตาทางเลือก และบันทึกกับดัก (คำสั่งใหม่ของ v7)
+  if (/cmd==="alts"/.test(require("fs").readFileSync(file, "utf8"))) {
+    const pos = parseFen("w..wwwww....wb....b.....bb..b.bb w");
+    host({ cmd: "analyse", id: 70, board: Array.from(pos.board), side: 1, ms: 500, hist: [], slice: 50 });
+    d = await waitFor(m => m.type === "done" && m.id === 70, 4000);
+    const mvs = d.moves.slice(1, 4).map(m => ({ path: m.path, caps: m.caps, n: m.n }));
+    host({ cmd: "alts", id: 71, board: Array.from(pos.board), side: 1, hist: [], depth: d.depth, per: 200, moves: mvs });
+    host({ cmd: "traps", id: 72, board: Array.from(pos.board), side: 1, mv: { path: d.moves[0].path, caps: d.moves[0].caps, n: d.moves[0].n }, sc: d.moves[0].sc, depth: d.depth, per: 150 });
+    const ad = await waitFor(m => m.type === "altsDone" && m.id === 71, 6000);
+    const alts = out.filter(m => m.type === "alt" && m.id === 71);
+    ok(!!ad && alts.length === mvs.length && alts.every(a => typeof a.sc === "number" && a.sc <= d.moves[0].sc + 40), "alts → exact score for each of " + mvs.length + " alternatives (" + alts.map(a => a.sc).join(", ") + " vs best " + d.moves[0].sc + ")");
+    const tr = await waitFor(m => m.type === "traps" && m.id === 72, 8000);
+    ok(!!tr && tr.n > 1 && Array.isArray(tr.items) && tr.items.every(x => x.gain >= 90 && x.path.length >= 2), "traps → " + (tr ? tr.items.length + " losing replies of " + tr.n : "none"));
+    // 9) ข้อความผิดรูปต้องได้คำตอบ ไม่ทำให้ตัวรับคำสั่งพัง
+    host({ cmd: "reply", id: 80, board: null, side: 1 });
+    host({ cmd: "traps", id: 81, board: b, side: 1, mv: null, sc: 0, depth: 8 });
+    host({ cmd: "alts", id: 82, board: b, side: 1, hist: [], depth: 6, per: 60, moves: [{ path: [5, 9], caps: [], n: 0 }, null, { path: [6, 10], caps: [], n: 0 }] });
+    const r80 = await waitFor(m => m.type === "reply" && m.id === 80, 1000), r81 = await waitFor(m => m.type === "traps" && m.id === 81, 1000);
+    const r82 = await waitFor(m => m.type === "altsDone" && m.id === 82, 4000);
+    ok(!!r80 && r80.mv === null && !!r81 && r81.items.length === 0, "malformed reply/traps messages are answered");
+    ok(!!r82 && out.filter(m => m.type === "alt" && m.id === 82).length === 2, "one bad entry does not abort the rest of an alts batch");
+    host({ cmd: "analyse", id: 83, board: b, side: 1, ms: 150, hist: [], slice: 50 });
+    ok(!!(await waitFor(m => m.type === "done" && m.id === 83 && m.moves.length === 7, 3000)), "host still works after malformed messages");
+  }
   console.log(fails ? "FAILED " + fails : "ALL OK");
   process.exit(fails ? 1 : 0);
 })();
